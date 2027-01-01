@@ -191,7 +191,7 @@ dotnet run --project src/LanShareSharp.Test -c Release
 
 工作流位于 `.github/workflows/release.yml`：
 
-- 推送 `v*` 标签（如 `v1.2`）或手动触发（填写 `version`）时运行；
+- 推送 `v*` 标签（如 `v1.3`）或手动触发（填写 `version`）时运行；
 - `test`：`dotnet restore` → `dotnet build LanShareSharp.sln -c Release`（Core + CLI + WPF）→ 运行全部离线测试；
 - `build`：矩阵打包 **framework-dependent** 与 **self-contained** 两种 WPF 单文件 exe，校验产物只有一个 exe 后压缩上传；
 - `cli-linux`：在 Ubuntu runner 上按矩阵发布 **linux-x64 / linux-arm64 / linux-arm（32 位 armhf）** 三个自包含单文件 CLI 并分别打包为 `tar.gz`；
@@ -200,8 +200,8 @@ dotnet run --project src/LanShareSharp.Test -c Release
 发版只需：
 
 ```powershell
-git tag v1.2
-git push origin v1.2
+git tag v1.3
+git push origin v1.3
 ```
 
 本地发布 WPF 单文件：

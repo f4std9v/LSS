@@ -9,7 +9,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>LanShareSharp</AssemblyName>
     <RootNamespace>LanShareSharp</RootNamespace>
-    <Version>1.2</Version>
+    <Version>1.3</Version>
     <Product>LanShareSharp</Product>
     <Description>局域网高速文件共享服务（WPF 管理端 + 跨平台 Core）</Description>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>

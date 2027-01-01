@@ -46,7 +46,7 @@ internal static class DesktopServicesTests
 
     private static void AppVersionFormatting()
     {
-        TestRunner.Check("当前应用版本为 1.2", AppVersion.Current == "1.2", AppVersion.Current);
+        TestRunner.Check("当前应用版本为 1.3", AppVersion.Current == "1.3", AppVersion.Current);
         TestRunner.Check("版本号省略末尾 .0",
             AppVersion.Format(new Version(1, 1, 0, 0)) == "1.1"
             && AppVersion.Format(new Version(1, 0, 0, 0)) == "1.0"
