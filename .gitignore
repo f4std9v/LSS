@@ -1,0 +1,43 @@
+# Build results
+bin/
+obj/
+publish/
+publish-*/
+[Dd]ebug/
+[Rr]elease/
+x64/
+x86/
+bld/
+[Oo]ut/
+[Ll]og/
+[Ll]ogs/
+
+# Visual Studio / Rider
+.vs/
+.idea/
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.userprefs
+*.cache
+*.log
+
+# Test / publish artifacts
+TestResults/
+*.trx
+*.nupkg
+*.snupkg
+*.zip
+ui-smoke-*.png
+
+# Local test data
+.testdata/
+.testroot/
+.testroot2/
+
+# OS
+Thumbs.db
+Desktop.ini
+.DS_Store

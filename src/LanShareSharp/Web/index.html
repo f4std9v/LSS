@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="dark">
+  <title>LanShareSharp</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/app.css">
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7l1-8z"/></svg>
+      </div>
+      <div class="brand-text">
+        <h1 id="serverName">LanShareSharp</h1>
+        <p>局域网高速文件共享</p>
+      </div>
+    </div>
+    <div class="top-right">
+      <span id="modeBadge" class="badge badge-readonly">只读共享</span>
+      <button id="refreshBtn" class="btn btn-ghost" type="button" title="刷新当前文件夹">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3M20 20v-4h-4"/></svg>
+        <span>刷新</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="panel">
+      <div class="toolbar">
+        <nav id="breadcrumbs" class="breadcrumbs" aria-label="当前路径"></nav>
+        <div class="toolbar-actions">
+          <label class="search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.2-3.2"/></svg>
+            <input id="searchInput" type="search" placeholder="筛选当前文件夹" autocomplete="off" spellcheck="false" aria-label="筛选当前文件夹">
+          </label>
+          <button id="newFolderBtn" class="btn btn-secondary write-only" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M12 11v6M9 14h6"/></svg>
+            <span>新建文件夹</span>
+          </button>
+          <button id="uploadBtn" class="btn btn-primary write-only" type="button">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+            <span>上传文件</span>
+          </button>
+          <input id="fileInput" type="file" multiple hidden>
+        </div>
+      </div>
+
+      <div id="selectionBar" class="selection-bar" hidden>
+        <span id="selectionCount">已选 0 项</span>
+        <div class="selection-actions">
+          <button id="downloadSelectedBtn" class="btn btn-secondary btn-sm" type="button">打包下载</button>
+          <button id="deleteSelectedBtn" class="btn btn-danger btn-sm write-only" type="button">删除所选</button>
+          <button id="clearSelectionBtn" class="btn btn-ghost btn-sm" type="button">取消选择</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table id="fileTable" class="files" aria-label="文件列表" hidden>
+          <thead>
+            <tr>
+              <th class="col-check"><input id="selectAll" type="checkbox" aria-label="全选当前列表"></th>
+              <th class="col-name"><button class="sort-btn" data-sort="name" type="button">名称<span class="sort-ind">↕</span></button></th>
+              <th class="col-size"><button class="sort-btn" data-sort="size" type="button">大小<span class="sort-ind">↕</span></button></th>
+              <th class="col-modified"><button class="sort-btn" data-sort="modified" type="button">修改时间<span class="sort-ind">↕</span></button></th>
+              <th class="col-actions">操作</th>
+            </tr>
+          </thead>
+          <tbody id="fileList"></tbody>
+        </table>
+
+        <div id="stateBox" class="state-box" hidden>
+          <div id="stateIcon" class="state-icon" aria-hidden="true"></div>
+          <h2 id="stateTitle"></h2>
+          <p id="stateText"></p>
+          <button id="stateAction" class="btn btn-secondary" type="button" hidden></button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="dropOverlay" class="drop-overlay" hidden>
+    <div class="drop-card">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4"/><path d="m7 9 5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>
+      <strong>松开鼠标，开始上传</strong>
+      <span>多个文件会自动并发传输到 <b id="dropPath">根目录</b></span>
+    </div>
+  </div>
+
+  <section id="queuePanel" class="queue-panel" aria-label="传输队列" hidden>
+    <div class="queue-head">
+      <div class="queue-title">
+        <span class="queue-dot" aria-hidden="true"></span>
+        <strong>传输队列</strong>
+        <span id="queueSummary" class="queue-summary"></span>
+      </div>
+      <div class="queue-tools">
+        <label class="queue-opt" title="不勾选时，同名文件会自动重命名保存，不会覆盖原文件">
+          <input id="overwriteToggle" type="checkbox">
+          <span>覆盖同名文件</span>
+        </label>
+        <button id="clearQueueBtn" class="btn btn-ghost btn-sm" type="button">清除已完成</button>
+        <button id="toggleQueueBtn" class="icon-btn" type="button" aria-label="折叠传输队列" title="折叠">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="queueList" class="queue-list"></div>
+  </section>
+
+  <div id="modalBackdrop" class="modal-backdrop" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <h2 id="modalTitle"></h2>
+      <p id="modalText" class="modal-text"></p>
+      <input id="modalInput" class="modal-input" type="text" autocomplete="off" spellcheck="false" hidden>
+      <p id="modalError" class="modal-error" hidden></p>
+      <div class="modal-actions">
+        <button id="modalCancel" class="btn btn-secondary" type="button">取消</button>
+        <button id="modalConfirm" class="btn btn-primary" type="button">确定</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toastHost" class="toast-host" aria-live="polite"></div>
+  <iframe name="lss-zip-frame" id="zipFrame" title="打包下载" style="position:absolute;width:0;height:0;border:0;visibility:hidden"></iframe>
+  <script src="/app.js"></script>
+</body>
+</html>
