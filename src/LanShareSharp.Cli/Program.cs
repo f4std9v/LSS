@@ -232,7 +232,7 @@ internal static class Program
               • 未指定 --config 时使用默认配置目录（Windows: %AppData%\LanShareSharp\shares.json，
                 Linux: ~/.config/LanShareSharp/shares.json 或 LSS_DATA_DIR）。
               • 仅启动配置中 enabled=true 的共享；Ctrl+C 或 SIGTERM 会优雅停止全部共享。
-              • 树莓派（linux-arm64）发布示例：
+              • Linux / 树莓派发布示例（-r 可选 linux-x64 / linux-arm64 / linux-arm 32 位）：
                 dotnet publish src/LanShareSharp.Cli -c Release -r linux-arm64 --self-contained true -p:PublishSingleFile=true -o publish/cli-linux-arm64
             """);
     }

@@ -27,7 +27,7 @@ Windows 下的局域网高速文件共享服务：**WPF 管理端 + 跨平台 Co
 ## 运行环境
 
 - **WPF 管理端**：Windows 10 / 11 x64，.NET 8 SDK（构建）/ .NET 8 Desktop Runtime + ASP.NET Core Runtime（运行）；或使用自包含单文件发布。
-- **CLI / Core**：Windows / Linux（x64、arm64）/ macOS，.NET 8 Runtime 或自包含发布；树莓派请使用 64 位系统配合 `linux-arm64`（32 位系统用 `linux-arm`）。
+- **CLI / Core**：Windows / Linux（x64、arm64、arm 32 位）/ macOS，.NET 8 Runtime 或自包含发布；树莓派 64 位系统使用 `linux-arm64`，32 位系统（armhf）使用 `linux-arm`。
 
 ## 快速开始（Windows WPF）
 
@@ -127,12 +127,25 @@ dotnet run --project src/LanShareSharp.Cli -c Release
 树莓派 / Linux 发布与 systemd 示例：
 
 ```bash
-# 在 x64 开发机上交叉发布树莓派 64 位自包含单文件（无需在 Pi 上安装 .NET）
+# Linux 三个目标任选：linux-x64（x64 服务器 / PC）、linux-arm64（树莓派 64 位）、linux-arm（树莓派 32 位 armhf）
+# 在 x64 开发机上交叉发布自包含单文件（无需在目标设备上安装 .NET）
+
+# 树莓派 64 位 / arm64
 dotnet publish src/LanShareSharp.Cli/LanShareSharp.Cli.csproj -c Release -r linux-arm64 \
   --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
   -o publish/cli-linux-arm64
 
-# 复制到 Pi 后运行
+# 树莓派 32 位 / arm（armhf）
+dotnet publish src/LanShareSharp.Cli/LanShareSharp.Cli.csproj -c Release -r linux-arm \
+  --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+  -o publish/cli-linux-arm
+
+# 普通 Linux x64
+dotnet publish src/LanShareSharp.Cli/LanShareSharp.Cli.csproj -c Release -r linux-x64 \
+  --self-contained true -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+  -o publish/cli-linux-x64
+
+# 复制到设备后运行
 ./LanShareSharp.Cli --config /etc/lansharesharp/shares.json
 ```
 
@@ -177,17 +190,17 @@ dotnet run --project src/LanShareSharp.Test -c Release
 
 工作流位于 `.github/workflows/release.yml`：
 
-- 推送 `v*` 标签（如 `v1.0.0`）或手动触发（填写 `version`）时运行；
+- 推送 `v*` 标签（如 `v1.2`）或手动触发（填写 `version`）时运行；
 - `test`：`dotnet restore` → `dotnet build LanShareSharp.sln -c Release`（Core + CLI + WPF）→ 运行全部离线测试；
 - `build`：矩阵打包 **framework-dependent** 与 **self-contained** 两种 WPF 单文件 exe，校验产物只有一个 exe 后压缩上传；
-- `cli-linux`：在 Ubuntu runner 上发布 **linux-arm64 自包含单文件 CLI** 并打包为 `tar.gz`，树莓派解压即用；
-- `release`：标签触发时自动创建 GitHub Release 并附加两个 Windows zip 与树莓派 tar.gz。
+- `cli-linux`：在 Ubuntu runner 上按矩阵发布 **linux-x64 / linux-arm64 / linux-arm（32 位 armhf）** 三个自包含单文件 CLI 并分别打包为 `tar.gz`；
+- `release`：标签触发时自动创建 GitHub Release 并附加两个 Windows zip 与三个 Linux tar.gz。
 
 发版只需：
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.2
+git push origin v1.2
 ```
 
 本地发布 WPF 单文件：
