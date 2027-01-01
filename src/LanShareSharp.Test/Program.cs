@@ -12,6 +12,7 @@ var results = new List<(string Name, bool Ok)>
     ("web-assets", WebAssetTests.Run()),
     ("web-api", await WebApiTests.RunAsync()),
     ("desktop-services", DesktopServicesTests.Run()),
+    ("aliyun-dns", AliyunDnsTests.Run()),
     ("ui-smoke", UiSmokeTests.Run())
 };
 

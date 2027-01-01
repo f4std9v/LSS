@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -36,7 +37,9 @@ public partial class MainWindow : Window
     private readonly ObservableCollection<ShareConfig> _shares = new();
     private readonly Dictionary<Guid, IShareHost> _servers = new();
     private readonly DispatcherTimer _autoSaveTimer;
+    private readonly DispatcherTimer _aliyunSaveTimer;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
+    private readonly PublicIpService _publicIpService = new();
 
     private TrayIcon? _trayIcon;
     private ShareConfig? _selected;
@@ -48,6 +51,9 @@ public partial class MainWindow : Window
     private bool _minimizeToTray;
     private bool _loadingPreferences;
     private readonly bool _startMinimized;
+    private CancellationTokenSource? _aliyunAutoSyncCts;
+    private List<AliyunDnsRecord> _aliyunRecords = new();
+    private bool _aliyunBusy;
 
     /// <summary>XAML / 正常运行使用的无参构造。</summary>
     public MainWindow() : this(null, null, autoStart: true)
@@ -72,6 +78,7 @@ public partial class MainWindow : Window
         _startMinimized = Environment.GetCommandLineArgs()
             .Any(a => string.Equals(a, StartupService.MinimizedArgument, StringComparison.OrdinalIgnoreCase));
 
+        _aliyunSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
         InitializeComponent();
         ShareList.ItemsSource = _shares;
         DataDirectoryText.Text = _store.DataDirectory;
@@ -82,6 +89,14 @@ public partial class MainWindow : Window
         {
             _autoSaveTimer.Stop();
             AutoSaveNow();
+        };
+
+        _aliyunSaveTimer.Tick += (_, _) =>
+        {
+            _aliyunSaveTimer.Stop();
+            if (!_autoStart || _loadingPreferences) return;
+            SaveAliyunSettingsFromUi();
+            RestartAliyunAutoSync(immediate: true);
         };
     }
 
@@ -167,6 +182,7 @@ public partial class MainWindow : Window
         });
 
         // 由开机自启动（--minimized）拉起时，启动完共享后隐藏到托盘
+        if (_uiSettings.AliyunAutoSync) RestartAliyunAutoSync(immediate: true);
         if (_startMinimized && _trayIcon != null) HideToTray(showBalloon: true);
     }
 
@@ -188,6 +204,9 @@ public partial class MainWindow : Window
 
         _closing = true;
         _autoSaveTimer.Stop();
+        _aliyunSaveTimer.Stop();
+        CancelAliyunAutoSync();
+        try { if (_autoStart) SaveAliyunSettingsFromUi(); } catch { /* 关闭阶段忽略 */ }
 
         try
         {
@@ -235,6 +254,29 @@ public partial class MainWindow : Window
             MinimizeToTrayCheckBox.IsChecked = _minimizeToTray;
             DataDirectoryText.Text = _store.DataDirectory;
             ConfigFilePathText.Text = _store.ConfigPath;
+
+            AliyunAccessKeyIdBox.Text = _uiSettings.AliyunAccessKeyId ?? string.Empty;
+            AliyunAccessKeySecretBox.Password = SecretProtector.Unprotect(_uiSettings.AliyunAccessKeySecretProtected);
+            AliyunDomainBox.Text = _uiSettings.AliyunDomain ?? string.Empty;
+            AliyunRecordPrefixBox.Text = string.IsNullOrWhiteSpace(_uiSettings.AliyunRecordPrefix) ? "www" : _uiSettings.AliyunRecordPrefix;
+            AliyunAutoSyncCheckBox.IsChecked = _uiSettings.AliyunAutoSync;
+            AliyunRecordsList.ItemsSource = null;
+            AliyunRecordListHint.Visibility = Visibility.Collapsed;
+            AliyunRecordsList.Visibility = Visibility.Collapsed;
+
+            if (!string.IsNullOrWhiteSpace(_uiSettings.AliyunLastSyncedIp) && !string.IsNullOrWhiteSpace(_uiSettings.AliyunDomain))
+            {
+                var rr = NormalizeAliyunPrefix(_uiSettings.AliyunRecordPrefix);
+                var fqdn = rr == "@" ? _uiSettings.AliyunDomain.Trim() : $"{rr}.{_uiSettings.AliyunDomain.Trim()}";
+                var time = DateTimeOffset.TryParse(_uiSettings.AliyunLastSyncedAtUtc, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed)
+                    ? parsed.ToLocalTime().ToString("MM-dd HH:mm", CultureInfo.InvariantCulture)
+                    : string.Empty;
+                SetAliyunStatus($"上次同步：{fqdn} → {_uiSettings.AliyunLastSyncedIp}" + (time.Length > 0 ? $"（{time}）" : string.Empty), false);
+            }
+            else
+            {
+                SetAliyunStatus("尚未同步：填写 AccessKey、域名与主机记录后点击“立即同步 IP”。", false);
+            }
         }
         finally
         {
@@ -344,6 +386,282 @@ public partial class MainWindow : Window
         catch (Exception ex)
         {
             SetStatus($"无法打开配置目录：{ex.Message}", true);
+        }
+    }
+
+    // ---------- 阿里云域名解析同步（DDNS） ----------
+
+    private void AliyunText_Changed(object sender, TextChangedEventArgs e) => ScheduleAliyunSave();
+
+    private void AliyunPassword_Changed(object sender, RoutedEventArgs e) => ScheduleAliyunSave();
+
+    private void ScheduleAliyunSave()
+    {
+        if (!_autoStart || _loadingPreferences) return;
+        _aliyunSaveTimer.Stop();
+        _aliyunSaveTimer.Start();
+    }
+
+    private void AliyunAutoSync_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingPreferences || !_autoStart) return;
+
+        _uiSettings.AliyunAutoSync = AliyunAutoSyncCheckBox.IsChecked == true;
+        SaveAliyunSettingsFromUi();
+        RestartAliyunAutoSync(immediate: true);
+
+        if (_uiSettings.AliyunAutoSync)
+        {
+            var error = GetAliyunSettingsFromUi().Validate();
+            SetAliyunStatus(error != null
+                ? "已开启自动同步，但配置不完整：" + error
+                : "已开启自动同步，将在几秒后检查公网 IP 并同步到阿里云。", error != null);
+        }
+        else if (!_aliyunBusy)
+        {
+            SetAliyunStatus("已关闭自动同步。", false);
+        }
+    }
+
+    private static string NormalizeAliyunPrefix(string? text)
+    {
+        var value = (text ?? string.Empty).Trim();
+        return value.Length == 0 ? "@" : value;
+    }
+
+    private AliyunDnsSettings GetAliyunSettingsFromUi() => new()
+    {
+        AccessKeyId = AliyunAccessKeyIdBox.Text.Trim(),
+        AccessKeySecret = AliyunAccessKeySecretBox.Password,
+        DomainName = AliyunDomainBox.Text.Trim(),
+        RecordPrefix = NormalizeAliyunPrefix(AliyunRecordPrefixBox.Text)
+    };
+
+    private void SaveAliyunSettingsFromUi()
+    {
+        if (!_autoStart) return;
+
+        _uiSettings.AliyunAccessKeyId = AliyunAccessKeyIdBox.Text.Trim();
+        var secret = AliyunAccessKeySecretBox.Password;
+        try
+        {
+            _uiSettings.AliyunAccessKeySecretProtected = string.IsNullOrEmpty(secret)
+                ? string.Empty
+                : SecretProtector.Protect(secret);
+        }
+        catch (Exception ex)
+        {
+            SetAliyunStatus("AccessKey Secret 加密失败：" + ex.Message, true);
+            return;
+        }
+
+        _uiSettings.AliyunDomain = AliyunDomainBox.Text.Trim();
+        _uiSettings.AliyunRecordPrefix = NormalizeAliyunPrefix(AliyunRecordPrefixBox.Text);
+        _uiSettings.AliyunAutoSync = AliyunAutoSyncCheckBox.IsChecked == true;
+
+        try
+        {
+            _uiSettingsStore.Save(_uiSettings);
+        }
+        catch (Exception ex)
+        {
+            SetAliyunStatus("保存阿里云配置失败：" + ex.Message, true);
+        }
+    }
+
+    private static AliyunDnsClient CreateAliyunClient(AliyunDnsSettings settings)
+        => new(settings.AccessKeyId, settings.AccessKeySecret);
+
+    private void SetAliyunStatus(string message, bool isError)
+    {
+        AliyunStatusText.Text = message;
+        AliyunStatusText.ToolTip = message;
+        AliyunStatusText.Foreground = (Brush)FindResource(isError ? "DangerBrush" : "MutedBrush");
+    }
+
+    private void SetAliyunBusy(bool busy)
+    {
+        _aliyunBusy = busy;
+        AliyunLoadRecordsButton.IsEnabled = !busy;
+        AliyunSyncNowButton.IsEnabled = !busy;
+    }
+
+    private async void AliyunLoadRecordsButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_aliyunBusy) return;
+
+        var settings = GetAliyunSettingsFromUi();
+        var error = settings.Validate();
+        if (error != null)
+        {
+            SetAliyunStatus(error, true);
+            return;
+        }
+
+        SaveAliyunSettingsFromUi();
+        SetAliyunBusy(true);
+        SetAliyunStatus($"正在连接阿里云并读取 {settings.DomainName} 的 A 记录…", false);
+
+        try
+        {
+            using var client = CreateAliyunClient(settings);
+            var records = await client.DescribeDomainRecordsAsync(settings.DomainName, "A");
+            _aliyunRecords = records.ToList();
+            AliyunRecordsList.ItemsSource = null;
+            AliyunRecordsList.ItemsSource = _aliyunRecords;
+
+            var hasRecords = _aliyunRecords.Count > 0;
+            AliyunRecordListHint.Visibility = hasRecords ? Visibility.Visible : Visibility.Collapsed;
+            AliyunRecordsList.Visibility = hasRecords ? Visibility.Visible : Visibility.Collapsed;
+            AliyunRecordListHint.Text = $"解析记录（{_aliyunRecords.Count} 条 A 记录，点击可填入主机记录）";
+
+            var matched = _aliyunRecords.FirstOrDefault(r => string.Equals(r.RR, settings.RecordPrefix, StringComparison.OrdinalIgnoreCase));
+            if (matched != null) AliyunRecordsList.SelectedItem = matched;
+
+            SetAliyunStatus(
+                hasRecords
+                    ? $"连接成功：{settings.DomainName} 共有 {_aliyunRecords.Count} 条 A 记录。"
+                    : $"连接成功：{settings.DomainName} 暂无 A 记录，点击“立即同步 IP”将新建 {settings.RecordFqdn}。",
+                false);
+        }
+        catch (Exception ex)
+        {
+            SetAliyunStatus("连接失败：" + ex.Message, true);
+        }
+        finally
+        {
+            SetAliyunBusy(false);
+        }
+    }
+
+    private void AliyunRecordsList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingPreferences) return;
+        if (AliyunRecordsList.SelectedItem is AliyunDnsRecord record)
+        {
+            AliyunRecordPrefixBox.Text = record.RR;
+            SetAliyunStatus($"已选择主机记录 {record.RR}（当前解析值 {record.Value}）。点击“立即同步 IP”可更新为当前公网 IP。", false);
+        }
+    }
+
+    private async void AliyunSyncNowButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_aliyunBusy) return;
+
+        var settings = GetAliyunSettingsFromUi();
+        var error = settings.Validate();
+        if (error != null)
+        {
+            SetAliyunStatus(error, true);
+            return;
+        }
+
+        SaveAliyunSettingsFromUi();
+        SetAliyunBusy(true);
+        SetAliyunStatus("正在获取本机公网 IP 并同步到阿里云…", false);
+
+        try
+        {
+            using var client = CreateAliyunClient(settings);
+            var service = new AliyunDnsSyncService(_publicIpService, client);
+            var result = await service.SyncAsync(settings, knownIp: null, force: true);
+            ApplyAliyunSyncResult(result, fromAuto: false);
+        }
+        catch (Exception ex)
+        {
+            SetAliyunStatus("同步失败：" + ex.Message, true);
+        }
+        finally
+        {
+            SetAliyunBusy(false);
+        }
+    }
+
+    private void ApplyAliyunSyncResult(AliyunDnsSyncResult result, bool fromAuto)
+    {
+        if (fromAuto && result.Skipped) return;
+
+        var prefix = fromAuto ? "自动同步：" : string.Empty;
+        string message;
+
+        switch (result.Action)
+        {
+            case AliyunDnsSyncAction.Created:
+                message = $"{prefix}已新建解析 {result.RecordFqdn} → {result.Ip}";
+                break;
+            case AliyunDnsSyncAction.Updated:
+                message = $"{prefix}已更新解析 {result.RecordFqdn} → {result.Ip}（{result.Records.Count} 条 A 记录）";
+                break;
+            default:
+                message = result.Skipped
+                    ? $"{prefix}公网 IP 未变化（{result.Ip}），跳过更新"
+                    : $"{prefix}解析已是最新：{result.RecordFqdn} → {result.Ip}";
+                break;
+        }
+
+        SetAliyunStatus(message, false);
+
+        if (result.Skipped) return;
+
+        _uiSettings.AliyunLastSyncedIp = result.Ip;
+        _uiSettings.AliyunLastSyncedAtUtc = DateTimeOffset.Now.ToString("o", CultureInfo.InvariantCulture);
+        try { _uiSettingsStore.Save(_uiSettings); } catch { /* 下次操作仍会重试保存 */ }
+    }
+
+    private void RestartAliyunAutoSync(bool immediate)
+    {
+        CancelAliyunAutoSync();
+        if (!_autoStart || !_uiSettings.AliyunAutoSync) return;
+
+        var settings = GetAliyunSettingsFromUi();
+        if (settings.Validate() != null) return;
+
+        var cts = new CancellationTokenSource();
+        _aliyunAutoSyncCts = cts;
+        _ = RunAliyunAutoSyncLoopAsync(settings, immediate, cts.Token);
+    }
+
+    private void CancelAliyunAutoSync()
+    {
+        var cts = _aliyunAutoSyncCts;
+        _aliyunAutoSyncCts = null;
+        if (cts == null) return;
+        try { cts.Cancel(); } catch { /* ignore */ }
+    }
+
+    private async Task RunAliyunAutoSyncLoopAsync(AliyunDnsSettings settings, bool immediate, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await Task.Delay(TimeSpan.FromSeconds(immediate ? 2 : 10), cancellationToken);
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (!_aliyunBusy)
+                {
+                    try
+                    {
+                        using var client = CreateAliyunClient(settings);
+                        var service = new AliyunDnsSyncService(_publicIpService, client);
+                        var knownIp = string.IsNullOrWhiteSpace(_uiSettings.AliyunLastSyncedIp) ? null : _uiSettings.AliyunLastSyncedIp;
+                        var result = await service.SyncAsync(settings, knownIp, force: false, cancellationToken);
+                        ApplyAliyunSyncResult(result, fromAuto: true);
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        SetAliyunStatus("自动同步失败：" + ex.Message, true);
+                    }
+                }
+
+                await Task.Delay(TimeSpan.FromMinutes(5), cancellationToken);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            // 关闭自动同步或退出应用
         }
     }
 

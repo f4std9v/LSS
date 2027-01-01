@@ -101,6 +101,16 @@ internal static class UiSmokeTests
                 && window.FindName("MinimizeToTrayCheckBox") is CheckBox
                 && window.FindName("DataDirectoryText") is TextBlock
                 && window.FindName("ConfigFilePathText") is TextBlock);
+            TestRunner.Check("偏好设置页包含阿里云 DDNS 控件",
+                window.FindName("AliyunAccessKeyIdBox") is TextBox
+                && window.FindName("AliyunAccessKeySecretBox") is PasswordBox
+                && window.FindName("AliyunDomainBox") is TextBox
+                && window.FindName("AliyunRecordPrefixBox") is TextBox
+                && window.FindName("AliyunLoadRecordsButton") is Button
+                && window.FindName("AliyunSyncNowButton") is Button
+                && window.FindName("AliyunAutoSyncCheckBox") is CheckBox
+                && window.FindName("AliyunRecordsList") is ListBox
+                && window.FindName("AliyunStatusText") is TextBlock);
             TestRunner.Check("主窗口嵌入自定义标题栏", window.FindName("TitleBarControl") is TitleBar);
 
             if (window.Content is FrameworkElement root)
@@ -127,6 +137,24 @@ internal static class UiSmokeTests
                     var prefsBitmap = Render(root, 1240, 800);
                     TestRunner.Check("偏好设置页离屏渲染非空白", !IsBlank(prefsBitmap));
                     SavePng(prefsBitmap, "ui-smoke-preferences.png");
+
+                    // 滚动到底部，验证阿里云 DDNS 卡片也能正常渲染
+                    if (tabs.SelectedContent is DependencyObject selectedContent)
+                    {
+                        var scrollViewer = FindDescendant<ScrollViewer>(selectedContent);
+                        if (scrollViewer != null)
+                        {
+                            scrollViewer.ScrollToEnd();
+                            root.UpdateLayout();
+                            var aliyunBitmap = Render(root, 1240, 800);
+                            TestRunner.Check("偏好设置页底部（阿里云 DDNS）离屏渲染非空白", !IsBlank(aliyunBitmap));
+                            SavePng(aliyunBitmap, "ui-smoke-preferences-aliyun.png");
+                        }
+                        else
+                        {
+                            TestRunner.Check("偏好设置页存在可滚动容器", false);
+                        }
+                    }
                 }
             }
             else
@@ -138,6 +166,19 @@ internal static class UiSmokeTests
         {
             TestRunner.Cleanup(tempDir);
         }
+    }
+
+    private static T? FindDescendant<T>(DependencyObject root) where T : DependencyObject
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match) return match;
+            var nested = FindDescendant<T>(child);
+            if (nested != null) return nested;
+        }
+        return null;
     }
 
     private static RenderTargetBitmap Render(Visual visual, int width, int height)

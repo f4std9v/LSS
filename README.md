@@ -20,6 +20,7 @@ Windows 下的局域网高速文件共享服务：**WPF 管理端 + 跨平台 Co
   - 系统托盘图标常驻：左键/双击恢复主窗口，右键菜单可“显示主窗口 / 启动全部共享 / 停止全部共享 / 退出 LanShareSharp”。
   - “偏好设置”页可开关 **开机自动启动**（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，命令附带 `--minimized`，无需管理员权限）与 **关闭窗口时最小化到托盘**（默认开启）。开启后点击关闭按钮只隐藏窗口、共享继续运行；只有托盘菜单“退出”才会停止全部监听并退出进程。
   - 偏好保存在配置目录的 `ui-settings.json`。
+- **阿里云域名解析同步（DDNS）**：WPF 偏好设置页可填写阿里云 AccessKey、主域名（如 `doer.ltd`）与主机记录（`www`、`@`、`download` 等），一键读取 A 记录、立即同步公网 IP，或开启每 5 分钟自动同步；公网 IP 变化时自动更新已有 A 记录，不存在则新建。AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 `ui-settings.json`。
 - **CLI（跨平台 / 树莓派）**：`LanShareSharp.Cli --config shares.json` 按同一份 JSON 配置启动共享；支持 `--check` 只校验配置、`--help`、`--version`；收到 Ctrl+C / SIGTERM 时优雅停止全部共享。
 - **安全防护**：拒绝 `..` 穿越、盘符/UNC、ADS 冒号、Windows 保留名、非法字符；拒绝访问/删除符号链接与目录联接；路径校验策略在 Windows / Linux 保持一致；HTML/SVG 等不会以可执行页面形式在线渲染。
 
@@ -62,6 +63,24 @@ src\LanShareSharp\bin\Release\net8.0-windows\LanShareSharp.exe
    - 点击文件夹名或“打开”进入；点击图片/视频/文本等可预览文件名进入页内查看器，点击“下载”始终下载原文件（文件夹打包为 ZIP）。
    - “上传文件”或直接把多个文件拖入页面，右下角传输队列显示并发进度与速度。
    - 勾选多项后可“打包下载”或“删除所选”；支持 `/` 快捷键聚焦筛选框、`Esc` 关闭查看器或弹窗、方向键切换查看器项目。
+
+## 阿里云域名解析同步（DDNS）
+
+WPF 管理端 **偏好设置 → 阿里云域名解析同步（DDNS）**：
+
+1. 在阿里云 RAM 控制台新建子账号，仅授予 `AliyunDNSFullAccess`（或仅含 `alidns:DescribeDomainRecords`、`alidns:UpdateDomainRecord`、`alidns:AddDomainRecord` 的自定义策略），为其创建 AccessKey。**不要使用主账号 AccessKey**。
+2. 在 LSS 中填写 AccessKey ID、AccessKey Secret、主域名（例如 `doer.ltd`）和主机记录（例如 `www`、`download`、`@`）。
+3. 点击 **测试连接 / 读取记录**：验证 Key 与域名权限，并列出该域名下所有 A 记录；点击列表中的记录可自动填入主机记录。
+4. 点击 **立即同步 IP**：自动获取本机公网 IPv4，在阿里云上查找匹配的 A 记录；不存在则新建（TTL 600），已存在但值不同则更新，已一致则不变。
+5. 打开 **自动同步公网 IP 到阿里云（每 5 分钟检查一次）**：应用运行期间每 5 分钟检查公网 IP，未变化时直接跳过阿里云 API 调用；变化时自动更新，并把最近一次同步结果写入状态栏/偏好设置。
+
+实现说明：
+
+- 阿里云官方提供 .NET SDK：`AlibabaCloud.SDK.Alidns20150109`（配合 `AlibabaCloud.OpenApiClient`）；本项目为避免引入额外依赖、保持单文件发布轻量，在 `LanShareSharp.Core` 中直接实现阿里云公开的 RPC 签名协议（`AliyunRpcSigner`，HMAC-SHA1）与 `IAliyunDnsClient` / `AliyunDnsClient`，调用同一套阿里云 DNS `2015-01-09` API（`DescribeDomainRecords` / `UpdateDomainRecord` / `AddDomainRecord`），签名算法已用阿里云官方示例向量验证。
+- 公网 IP 依次从 `4.ipw.cn`、`api.ipify.org`、`ifconfig.me/ip`、`icanhazip.com`、`myip.ipip.net` 获取，任一成功即返回；需要 IPv4 与真实公网出口。
+- AccessKey Secret 通过 Windows DPAPI（当前用户）加密后以 Base64 存于 `ui-settings.json`，不会写入日志；换 Windows 用户或换机器需要重新输入。
+- DDNS 只负责把域名解析到公网 IP；外网访问还需要在路由器做端口转发，并要求宽带具备真实公网 IP（非 CGNAT）。由于 LSS 尚无登录鉴权，建议优先使用 Tailscale/ZeroTier 等私有网络，或在前面加带 HTTPS 与认证的反向代理（Caddy/Nginx），不要直接把可写共享暴露到公网。
+- 核心同步逻辑 `AliyunDnsSyncService`、`PublicIpService`、`AliyunDnsClient` 均在跨平台的 `LanShareSharp.Core` 中，后续 CLI / 树莓派版本可直接复用。
 
 ## 跨平台 CLI 与树莓派部署
 
@@ -146,8 +165,9 @@ dotnet run --project src/LanShareSharp.Test -c Release
 | `network-helper` | 端口占用/拒绝访问友好错误、空闲端口分配、访问地址生成、局域网地址过滤 |
 | `web-assets` | 内嵌 HTML/CSS/JS/SVG 资源完整性（含页内查看器节点与接口引用） |
 | `web-api` | 通过 `IShareHostFactory` 抽象在回环地址启动真实 Kestrel：浏览、上传（重命名/覆盖/中文名/空文件/非法名/中断清理/6 路并发）、下载、Range、预览安全、文件夹与多选流式 ZIP、新建/删除、只读共享、路径穿越防护、端口释放后重启 |
-| `desktop-services` | 开机启动命令行生成、临时注册表子键 Run 项读写、托盘偏好存取、`IShareConfigStore` / `IShareHostFactory` / `IShareHost` 接口抽象 |
-| `ui-smoke` | WPF 离屏渲染：标题栏三个窗口按钮与图标样式、`WindowChrome` 配置、三标签页、偏好设置页、1240×800 布局；截图输出到测试 `bin` 目录 |
+| `desktop-services` | 开机启动命令行生成、临时注册表子键 Run 项读写、托盘/阿里云偏好存取、DPAPI 加解密、`IShareConfigStore` / `IShareHostFactory` / `IShareHost` 接口抽象 |
+| `aliyun-dns` | 阿里云 RPC 签名（官方示例向量）、客户端请求/分页/错误映射、公网 IP 回退、A 记录新建/更新/跳过与跳过 API 调用（全部离线 mock，不访问真实阿里云） |
+| `ui-smoke` | WPF 离屏渲染：标题栏三个窗口按钮与图标样式、`WindowChrome` 配置、三标签页、偏好设置页与阿里云 DDNS 卡片、1240×800 布局；截图输出到测试 `bin` 目录 |
 
 ## 发布与 GitHub Actions
 
@@ -221,6 +241,9 @@ src/LanShareSharp.Core/              # 跨平台核心（net8.0，仅依赖 Micr
   Services/WebApi.cs                 # 目录/上传/下载/预览/ZIP/删除与跨平台路径安全
   Services/NetworkHelper.cs          # 局域网地址探测、空闲端口、友好错误
   Services/WebAssets.cs              # 内嵌网页资源读取
+  Services/AliyunDnsClient.cs        # 阿里云 RPC 签名、DNS 客户端、配置与记录模型
+  Services/PublicIpService.cs        # 多回显源获取本机公网 IPv4
+  Services/AliyunDnsSyncService.cs   # 新建/更新/跳过 A 记录同步逻辑
   Web/                               # 浏览器端：index.html / app.css / app.js / favicon.svg（含页内查看器）
 src/LanShareSharp.Cli/               # 跨平台命令行宿主（net8.0）
   Program.cs                         # --config / --check / Ctrl+C / SIGTERM，适配树莓派
@@ -230,11 +253,12 @@ src/LanShareSharp/                   # Windows WPF 管理端（net8.0-windows）
   Views/MainWindow.xaml(.cs)         # 左侧列表 + 三标签页 + 状态栏 + 托盘/开机启动/生命周期
   Themes/DarkTheme.xaml              # 深色主题、WindowChrome、标题栏按钮、表单/开关样式
   Services/StartupService.cs         # 开机启动（HKCU Run + --minimized）
-  Services/UiSettings.cs             # 托盘偏好 ui-settings.json
+  Services/UiSettings.cs             # 托盘/阿里云 DDNS 偏好 ui-settings.json
+  Services/SecretProtector.cs        # Windows DPAPI 加解密 AccessKey Secret
   Services/TrayIcon.cs               # WinForms NotifyIcon 托盘图标与右键菜单
   Assets/app.ico                     # 应用与窗口图标
-src/LanShareSharp.Test/              # 控制台测试运行器（7 组离线测试）
+src/LanShareSharp.Test/              # 控制台测试运行器（8 组离线测试）
   Program.cs / TestRunner.cs
   ShareConfigTests.cs / ConfigStoreTests.cs / NetworkHelperTests.cs
-  WebAssetTests.cs / WebApiTests.cs / DesktopServicesTests.cs / UiSmokeTests.cs
+  WebAssetTests.cs / WebApiTests.cs / DesktopServicesTests.cs / AliyunDnsTests.cs / UiSmokeTests.cs
 ```

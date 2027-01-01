@@ -9,6 +9,15 @@ public sealed class UiSettings
 {
     /// <summary>点击窗口关闭按钮时隐藏到托盘，共享服务继续运行。</summary>
     public bool MinimizeToTray { get; set; } = true;
+
+    // ---------- 阿里云 DDNS（AccessKey Secret 只保存 DPAPI 加密后的 Base64） ----------
+    public string AliyunAccessKeyId { get; set; } = string.Empty;
+    public string AliyunAccessKeySecretProtected { get; set; } = string.Empty;
+    public string AliyunDomain { get; set; } = string.Empty;
+    public string AliyunRecordPrefix { get; set; } = "www";
+    public bool AliyunAutoSync { get; set; }
+    public string AliyunLastSyncedIp { get; set; } = string.Empty;
+    public string AliyunLastSyncedAtUtc { get; set; } = string.Empty;
 }
 
 public sealed class UiSettingsStore

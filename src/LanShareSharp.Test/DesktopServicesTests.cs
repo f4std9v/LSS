@@ -1,5 +1,6 @@
 using System.IO;
 using System.Reflection;
+using System.Text;
 using LanShareSharp.Models;
 using LanShareSharp.Services;
 using Microsoft.Win32;
@@ -17,6 +18,7 @@ internal static class DesktopServicesTests
         TestRunner.Safe("startup-command", StartupCommand);
         TestRunner.Safe("registry-run-key", RegistryRunKey);
         TestRunner.Safe("ui-settings-store", UiSettingsStoreRoundtrip);
+        TestRunner.Safe("dpapi-secret", DpapiSecret);
         TestRunner.Safe("abstractions", Abstractions);
 
         return TestRunner.Failures == before;
@@ -79,6 +81,30 @@ internal static class DesktopServicesTests
             TestRunner.Check("偏好保存后可读回", !new UiSettingsStore(dir).Load().MinimizeToTray);
             TestRunner.Check("数据目录不存在时也能保存", true);
 
+            var withAliyun = new UiSettings
+            {
+                MinimizeToTray = true,
+                AliyunAccessKeyId = "LTAI-test-id",
+                AliyunAccessKeySecretProtected = SecretProtector.Protect("test-secret-value"),
+                AliyunDomain = "doer.ltd",
+                AliyunRecordPrefix = "download",
+                AliyunAutoSync = true,
+                AliyunLastSyncedIp = "203.0.113.8",
+                AliyunLastSyncedAtUtc = "2027-01-01T12:00:00+08:00"
+            };
+            store.Save(withAliyun);
+            var reloaded = new UiSettingsStore(dir).Load();
+            TestRunner.Check("阿里云 DDNS 偏好字段完整往返",
+                reloaded.AliyunAccessKeyId == "LTAI-test-id"
+                && reloaded.AliyunDomain == "doer.ltd"
+                && reloaded.AliyunRecordPrefix == "download"
+                && reloaded.AliyunAutoSync
+                && reloaded.AliyunLastSyncedIp == "203.0.113.8"
+                && reloaded.AliyunLastSyncedAtUtc == "2027-01-01T12:00:00+08:00"
+                && SecretProtector.Unprotect(reloaded.AliyunAccessKeySecretProtected) == "test-secret-value");
+            TestRunner.Check("ui-settings.json 不保存 AccessKey Secret 明文",
+                !File.ReadAllText(store.SettingsPath).Contains("test-secret-value", StringComparison.Ordinal));
+
             var missingDir = Path.Combine(dir, "nested", "sub");
             new UiSettingsStore(missingDir).Save(new UiSettings { MinimizeToTray = true });
             TestRunner.Check("自动创建数据目录", File.Exists(Path.Combine(missingDir, "ui-settings.json")));
@@ -87,6 +113,20 @@ internal static class DesktopServicesTests
         {
             TestRunner.Cleanup(dir);
         }
+    }
+
+    private static void DpapiSecret()
+    {
+        const string secret = "LTAI-test-secret-中文-!@#";
+        var encrypted = SecretProtector.Protect(secret);
+
+        TestRunner.Check("DPAPI 加密结果非空且不等于明文", encrypted.Length > 20 && encrypted != secret);
+        TestRunner.Check("DPAPI 加密结果不含明文片段", !encrypted.Contains("LTAI", StringComparison.Ordinal) && !encrypted.Contains("中文", StringComparison.Ordinal));
+        TestRunner.Check("DPAPI 可解密还原", SecretProtector.Unprotect(encrypted) == secret, SecretProtector.Unprotect(encrypted));
+        TestRunner.Check("DPAPI 空值处理", SecretProtector.Protect("") == "" && SecretProtector.Unprotect("") == "");
+        TestRunner.Check("DPAPI 非法密文安全返回空字符串",
+            SecretProtector.Unprotect("not-base64!!!") == ""
+            && SecretProtector.Unprotect(Convert.ToBase64String(Encoding.UTF8.GetBytes("garbage"))) == "");
     }
 
     private static void Abstractions()
