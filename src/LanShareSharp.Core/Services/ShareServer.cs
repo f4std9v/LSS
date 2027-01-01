@@ -19,7 +19,7 @@ public sealed class ShareStartException : Exception
 }
 
 /// <summary>一个共享对应一个独立 Kestrel 实例：独占一个端口，只服务一个根目录。</summary>
-public sealed class ShareServer : IAsyncDisposable
+public sealed class ShareServer : IShareHost
 {
     private readonly WebApplication _app;
 
@@ -114,5 +114,14 @@ public sealed class ShareServer : IAsyncDisposable
         }
 
         try { await _app.DisposeAsync().ConfigureAwait(false); } catch { /* ignore */ }
+    }
+}
+
+/// <summary>默认的共享宿主工厂：基于 Kestrel 的 <see cref="ShareServer"/>。</summary>
+public sealed class ShareServerFactory : IShareHostFactory
+{
+    public async Task<IShareHost> StartAsync(ShareConfig config, CancellationToken cancellationToken = default)
+    {
+        return await ShareServer.StartAsync(config, cancellationToken).ConfigureAwait(false);
     }
 }

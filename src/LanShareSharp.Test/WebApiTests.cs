@@ -49,16 +49,19 @@ internal static class WebApiTests
         var writable = new ShareConfig { Name = "测试共享", Port = port1, RootPath = root, AllowWrite = true, Enabled = true };
         var readOnly = new ShareConfig { Name = "只读测试", Port = port2, RootPath = roRoot, AllowWrite = false, Enabled = true };
 
-        ShareServer? server1 = null;
-        ShareServer? server2 = null;
+        IShareHost? server1 = null;
+        IShareHost? server2 = null;
+        IShareHostFactory factory = new ShareServerFactory();
         using var api = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port1}"), Timeout = TimeSpan.FromSeconds(30) };
         using var roApi = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port2}"), Timeout = TimeSpan.FromSeconds(30) };
 
         try
         {
-            server1 = await ShareServer.StartAsync(writable);
-            server2 = await ShareServer.StartAsync(readOnly);
-            TestRunner.Check("两个共享可在不同端口同时启动", server1.Port == port1 && server2.Port == port2);
+            // 通过 IShareHostFactory 抽象启动，WPF 与 CLI 走同一条路径
+            server1 = await factory.StartAsync(writable);
+            server2 = await factory.StartAsync(readOnly);
+            TestRunner.Check("两个共享可通过 IShareHostFactory 在不同端口同时启动",
+                server1.Port == port1 && server2.Port == port2 && server1 is ShareServer);
 
             await TestRunner.SafeAsync("info-and-assets", () => InfoAndAssetsAsync(api, roApi));
             await TestRunner.SafeAsync("listing", () => ListingAsync(api));
@@ -80,7 +83,7 @@ internal static class WebApiTests
 
             TestRunner.Check("释放后端口不再监听", !await CanConnectAsync(port1));
 
-            var restarted = await ShareServer.StartAsync(writable);
+            var restarted = await factory.StartAsync(writable);
             try
             {
                 using var probe = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port1}"), Timeout = TimeSpan.FromSeconds(10) };

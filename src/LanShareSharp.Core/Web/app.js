@@ -40,6 +40,16 @@
     modalError: $('modalError'),
     modalCancel: $('modalCancel'),
     modalConfirm: $('modalConfirm'),
+    viewer: $('viewer'),
+    viewerBack: $('viewerBack'),
+    viewerClose: $('viewerClose'),
+    viewerDownload: $('viewerDownload'),
+    viewerName: $('viewerName'),
+    viewerCounter: $('viewerCounter'),
+    viewerStage: $('viewerStage'),
+    viewerContent: $('viewerContent'),
+    viewerPrev: $('viewerPrev'),
+    viewerNext: $('viewerNext'),
     toastHost: $('toastHost')
   };
 
@@ -96,6 +106,9 @@
   };
 
   const modal = { onConfirm: null, busy: false, confirmLabel: '确定', inputMode: false };
+
+  // 页内媒体查看器：entries 为当前目录可预览项，index 为当前位置；pushed 表示已向 history 压入查看器状态
+  const viewer = { open: false, pushed: false, entries: [], index: 0, entry: null, token: 0, touch: null };
 
   let dragDepth = 0;
 
@@ -260,6 +273,7 @@
   }
 
   async function navigate(path, push = true) {
+    if (viewer.open) closeViewerNow();
     const target = normalizePath(path);
     if (push) history.pushState({ path: target }, '', pathUrl(target));
     state.path = target;
@@ -470,10 +484,14 @@
     nameBtn.type = 'button';
     nameBtn.className = 'file-name' + (entry.isDirectory ? ' is-folder' : '');
     nameBtn.textContent = entry.name;
-    nameBtn.title = entry.isDirectory ? `打开文件夹 ${entry.name}` : `下载 ${entry.name}`;
     if (entry.isDirectory) {
+      nameBtn.title = `打开文件夹 ${entry.name}`;
       nameBtn.addEventListener('click', () => navigate(joinPath(state.path, entry.name)));
+    } else if (isPreviewable(entry.name)) {
+      nameBtn.title = `预览 ${entry.name}`;
+      nameBtn.addEventListener('click', () => openViewer(entry.name));
     } else {
+      nameBtn.title = `下载 ${entry.name}`;
       nameBtn.addEventListener('click', () => triggerDownload(joinPath(state.path, entry.name)));
     }
 
@@ -507,7 +525,7 @@
     } else {
       actions.appendChild(makeAction('download', '下载', ICONS.download, `下载 ${entry.name}`, 'act-primary', () => triggerDownload(fullPath)));
       if (isPreviewable(entry.name)) {
-        actions.appendChild(makeAction('preview', '预览', ICONS.preview, `在新标签页预览 ${entry.name}`, '', () => openPreview(fullPath)));
+        actions.appendChild(makeAction('preview', '预览', ICONS.preview, `预览 ${entry.name}`, '', () => openViewer(entry.name)));
       }
     }
 
@@ -592,15 +610,194 @@
     setTimeout(() => a.remove(), 1000);
   }
 
-  function openPreview(fullPath) {
-    const a = document.createElement('a');
-    a.href = `/api/view?path=${encodeURIComponent(fullPath)}`;
-    a.target = '_blank';
-    a.rel = 'noopener';
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    setTimeout(() => a.remove(), 1000);
+  // ---------- 页内媒体查看器（图片 / 视频 / 音频 / PDF / 文本） ----------
+
+  function openViewer(name, fromHistory) {
+    const list = getVisibleEntries().filter((e) => !e.isDirectory && isPreviewable(e.name));
+    let index = list.findIndex((e) => e.name === name);
+
+    if (index < 0) {
+      const entry = state.entries.find((e) => e.name === name);
+      if (!entry || entry.isDirectory || !isPreviewable(entry.name)) return;
+      list.push(entry);
+      index = list.length - 1;
+    }
+
+    viewer.entries = list;
+    viewer.index = index;
+    viewer.open = true;
+    viewer.token++;
+    els.viewer.hidden = false;
+    document.body.classList.add('viewer-open');
+    renderViewerItem();
+
+    // 压入一条相同的 URL 历史记录：手机系统返回键 / Edge 返回手势会触发 popstate，
+    // 我们拦截它并关闭查看器，而不是离开当前目录或回到空白页。
+    if (!fromHistory && !viewer.pushed) {
+      history.pushState({ path: state.path, viewer: true, name }, '', location.href);
+      viewer.pushed = true;
+    }
+  }
+
+  function requestCloseViewer() {
+    if (!viewer.open) return;
+    if (viewer.pushed) {
+      history.back(); // 由 popstate 统一收尾，避免残留查看器历史记录
+    } else {
+      closeViewerNow();
+    }
+  }
+
+  function closeViewerNow() {
+    if (!viewer.open) return;
+    viewer.open = false;
+    viewer.pushed = false;
+    viewer.token++;
+    viewer.entry = null;
+    viewer.entries = [];
+    viewer.index = 0;
+
+    const media = els.viewerContent.querySelector('video, audio');
+    if (media) {
+      try {
+        media.pause();
+        media.removeAttribute('src');
+        media.load();
+      } catch (err) { /* 忽略释放媒体时的异常 */ }
+    }
+
+    els.viewerContent.replaceChildren();
+    els.viewer.hidden = true;
+    document.body.classList.remove('viewer-open');
+    els.viewerName.textContent = '';
+    els.viewerName.title = '';
+    els.viewerCounter.textContent = '';
+  }
+
+  function stepViewer(delta) {
+    if (!viewer.open || viewer.entries.length <= 1) return;
+    const count = viewer.entries.length;
+    viewer.index = (viewer.index + delta + count) % count;
+    viewer.token++;
+    renderViewerItem();
+  }
+
+  function renderViewerItem() {
+    const item = viewer.entries[viewer.index];
+    if (!item) return;
+
+    viewer.entry = item;
+    const token = ++viewer.token;
+    const hasMultiple = viewer.entries.length > 1;
+
+    els.viewerName.textContent = item.name;
+    els.viewerName.title = item.name;
+    els.viewerCounter.textContent = hasMultiple ? `${viewer.index + 1} / ${viewer.entries.length}` : '';
+    els.viewerPrev.hidden = !hasMultiple;
+    els.viewerNext.hidden = !hasMultiple;
+
+    const oldMedia = els.viewerContent.querySelector('video, audio');
+    if (oldMedia) {
+      try {
+        oldMedia.pause();
+        oldMedia.removeAttribute('src');
+        oldMedia.load();
+      } catch (err) { /* 忽略 */ }
+    }
+    els.viewerContent.replaceChildren();
+
+    const url = `/api/view?path=${encodeURIComponent(joinPath(state.path, item.name))}`;
+    const ext = getExt(item.name);
+
+    if (IMAGE_EXT.has(ext)) {
+      const img = document.createElement('img');
+      img.className = 'viewer-media viewer-image';
+      img.alt = item.name;
+      img.draggable = false;
+      img.decoding = 'async';
+      img.addEventListener('error', () => {
+        if (token !== viewer.token) return;
+        els.viewerContent.replaceChildren(createViewerMessage('图片加载失败，可能文件已被移动或格式不受支持。'));
+      });
+      img.src = url;
+      els.viewerContent.appendChild(img);
+      return;
+    }
+
+    if (VIDEO_EXT.has(ext)) {
+      const video = document.createElement('video');
+      video.className = 'viewer-media viewer-video';
+      video.controls = true;
+      video.playsInline = true;
+      video.setAttribute('playsinline', '');
+      video.setAttribute('webkit-playsinline', '');
+      video.preload = 'metadata';
+      video.src = url;
+      video.addEventListener('error', () => {
+        if (token !== viewer.token) return;
+        els.viewerContent.replaceChildren(createViewerMessage('视频无法播放，可能是编码不受浏览器支持，请点击右上角下载后使用本地播放器打开。'));
+      });
+      els.viewerContent.appendChild(video);
+      const playPromise = video.play();
+      if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => { /* 移动端自动播放被拦截时由用户点击播放 */ });
+      return;
+    }
+
+    if (AUDIO_EXT.has(ext)) {
+      const audio = document.createElement('audio');
+      audio.className = 'viewer-media viewer-audio';
+      audio.controls = true;
+      audio.preload = 'metadata';
+      audio.src = url;
+      audio.addEventListener('error', () => {
+        if (token !== viewer.token) return;
+        els.viewerContent.replaceChildren(createViewerMessage('音频无法播放，请下载后使用本地播放器打开。'));
+      });
+      els.viewerContent.appendChild(audio);
+      const playPromise = audio.play();
+      if (playPromise && typeof playPromise.catch === 'function') playPromise.catch(() => {});
+      return;
+    }
+
+    if (ext === 'pdf') {
+      const frame = document.createElement('iframe');
+      frame.className = 'viewer-frame';
+      frame.src = url;
+      frame.title = item.name;
+      els.viewerContent.appendChild(frame);
+      return;
+    }
+
+    if (TEXT_EXT.has(ext)) {
+      const pre = document.createElement('pre');
+      pre.className = 'viewer-text';
+      pre.textContent = '正在读取…';
+      els.viewerContent.appendChild(pre);
+
+      fetch(url, { cache: 'no-store' })
+        .then((res) => {
+          if (!res.ok) throw new Error(`读取失败（HTTP ${res.status}）`);
+          return res.text();
+        })
+        .then((text) => {
+          if (token !== viewer.token) return;
+          pre.textContent = text.length > 0 ? text : '（空文件）';
+        })
+        .catch((err) => {
+          if (token !== viewer.token) return;
+          pre.textContent = `无法读取文本：${err && err.message ? err.message : '网络错误'}`;
+        });
+      return;
+    }
+
+    els.viewerContent.appendChild(createViewerMessage('该文件类型暂不支持页内预览，请点击右上角下载。'));
+  }
+
+  function createViewerMessage(text) {
+    const div = document.createElement('div');
+    div.className = 'viewer-message';
+    div.textContent = text;
+    return div;
   }
 
   function downloadSelected() {
@@ -1146,6 +1343,26 @@
 
   // ---------- 键盘 ----------
   function onDocumentKeyDown(event) {
+    // 查看器打开时优先处理：Esc 关闭、方向键切换；其它快捷键不生效
+    if (viewer.open) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        requestCloseViewer();
+        return;
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        stepViewer(-1);
+        return;
+      }
+      if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        stepViewer(1);
+        return;
+      }
+      return;
+    }
+
     if (event.key === 'Escape') {
       if (!els.modalBackdrop.hidden) {
         event.preventDefault();
@@ -1242,8 +1459,52 @@
       if (event.target === els.modalBackdrop) closeModal();
     });
 
-    window.addEventListener('popstate', () => {
-      if (state.info) navigate(readPathFromLocation(), false);
+    // 查看器按钮：返回/关闭都走 history.back()，让 popstate 统一清理，避免历史记录残留
+    els.viewerBack.addEventListener('click', requestCloseViewer);
+    els.viewerClose.addEventListener('click', requestCloseViewer);
+    els.viewerPrev.addEventListener('click', () => stepViewer(-1));
+    els.viewerNext.addEventListener('click', () => stepViewer(1));
+    els.viewerDownload.addEventListener('click', () => {
+      if (viewer.entry) triggerDownload(joinPath(state.path, viewer.entry.name));
+    });
+
+    // 触摸左右滑动切换（图片 / 文本等；视频、音频、PDF 交给原生控件，避免与进度条冲突）
+    els.viewerStage.addEventListener('touchstart', (event) => {
+      if (!viewer.open || event.touches.length !== 1) {
+        viewer.touch = null;
+        return;
+      }
+      const target = event.target;
+      const tag = target && target.tagName ? target.tagName : '';
+      if (tag === 'VIDEO' || tag === 'AUDIO' || tag === 'IFRAME' || tag === 'INPUT') {
+        viewer.touch = null;
+        return;
+      }
+      viewer.touch = { x: event.touches[0].clientX, y: event.touches[0].clientY, time: Date.now() };
+    }, { passive: true });
+
+    els.viewerStage.addEventListener('touchend', (event) => {
+      const start = viewer.touch;
+      viewer.touch = null;
+      if (!start || !viewer.open || viewer.entries.length <= 1) return;
+      const touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) return;
+      const dx = touch.clientX - start.x;
+      const dy = touch.clientY - start.y;
+      if (Date.now() - start.time < 700 && Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.4) {
+        stepViewer(dx < 0 ? 1 : -1);
+      }
+    }, { passive: true });
+
+    window.addEventListener('popstate', (event) => {
+      // 手机返回键 / 浏览器后退：查看器打开时只关闭查看器，不离开当前目录
+      if (viewer.open) {
+        closeViewerNow();
+        return;
+      }
+      if (!state.info) return;
+      if (event.state && event.state.viewer) return; // 前进到已失效的查看器历史记录，保持列表
+      navigate(readPathFromLocation(), false);
     });
 
     window.addEventListener('beforeunload', (event) => {

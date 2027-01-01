@@ -15,7 +15,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\src\LanShareSharp\LanShareSharp.csproj" />
+    <ProjectReference Include="..\LanShareSharp\LanShareSharp.csproj" />
+    <ProjectReference Include="..\LanShareSharp.Core\LanShareSharp.Core.csproj" />
   </ItemGroup>
 
 </Project>

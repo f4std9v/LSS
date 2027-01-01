@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>LanShareSharp.Cli</AssemblyName>
+    <RootNamespace>LanShareSharp.Cli</RootNamespace>
+    <Version>1.0.0</Version>
+    <Product>LanShareSharp.Cli</Product>
+    <Description>LanShareSharp 跨平台命令行宿主：按 JSON 配置启动共享，可用于 Windows / Linux / 树莓派</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\LanShareSharp.Core\LanShareSharp.Core.csproj" />
+  </ItemGroup>
+
+</Project>

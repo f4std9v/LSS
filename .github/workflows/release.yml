@@ -41,8 +41,11 @@ jobs:
       - name: Restore
         run: dotnet restore LanShareSharp.sln
 
+      - name: Build solution (Core + CLI + WPF)
+        run: dotnet build LanShareSharp.sln -c Release --no-restore
+
       - name: Offline tests
-        run: dotnet run --project LanShareSharp.Test -c Release
+        run: dotnet run --project src/LanShareSharp.Test -c Release --no-build
 
   # ── 2. 打包两种单文件版本 ────────────────────────────────────
   build:
@@ -142,9 +145,66 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+  # ── 2b. 跨平台 CLI（树莓派 64 位 / linux-arm64 单文件）──────────
+  cli-linux:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          $ref   = "${{ github.ref_name }}"
+          $input = "${{ inputs.version }}".Trim()
+
+          if ($ref -match '^v(.+)$') {
+            $version = $Matches[1]
+          }
+          elseif ($input.Length -gt 0) {
+            $version = $input -replace '^[vV]', ''
+          }
+          else {
+            throw "无法确定版本号：请推送 v* 标签，或手动运行时填写 version 输入。"
+          }
+
+          if ($version -notmatch '^\d+(\.\d+)*$') {
+            throw "版本号格式非法：'$version'（应形如 1.0.0 或 1.0）"
+          }
+
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Publish CLI linux-arm64
+        run: |
+          dotnet publish src/LanShareSharp.Cli/LanShareSharp.Cli.csproj \
+            -c Release -r linux-arm64 --self-contained true \
+            -p:PublishSingleFile=true -p:EnableCompressionInSingleFile=true \
+            -p:Version=${{ steps.ver.outputs.version }} \
+            -p:DebugType=none -p:GenerateDocumentationFile=false \
+            -o publish/cli-linux-arm64
+          chmod +x publish/cli-linux-arm64/LanShareSharp.Cli
+          ls -lh publish/cli-linux-arm64
+
+      - name: Package tar.gz
+        run: |
+          tar -czf "LanShareSharp-Cli-linux-arm64-v${{ steps.ver.outputs.version }}.tar.gz" -C publish/cli-linux-arm64 LanShareSharp.Cli
+          ls -lh *.tar.gz
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: LanShareSharp-Cli-linux-arm64-v${{ steps.ver.outputs.version }}
+          path: LanShareSharp-Cli-linux-arm64-v${{ steps.ver.outputs.version }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
   # ── 3. 汇总成一个 Release ────────────────────────────────────
   release:
-    needs: build
+    needs: [build, cli-linux]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
@@ -160,14 +220,18 @@ jobs:
         with:
           tag_name: ${{ github.ref_name }}
           name: ${{ github.ref_name }}
-          files: dist/*.zip
+          files: |
+            dist/*.zip
+            dist/*.tar.gz
           generate_release_notes: true
           body: |
             ## 下载说明
 
-            | 版本 | 说明 |
-            |---|---|
-            | `framework-dependent` | 体积小，需先安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) |
-            | `self-contained` | 免安装运行时，解压后双击 `LanShareSharp.exe` 即可 |
+            | 版本 | 适用平台 | 说明 |
+            |---|---|---|
+            | `framework-dependent` zip | Windows x64 | 体积小，需先安装 [.NET 8 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) |
+            | `self-contained` zip | Windows x64 | 免安装运行时，解压后双击 `LanShareSharp.exe` 即可 |
+            | `Cli-linux-arm64` tar.gz | 树莓派 64 位 / Linux arm64 | 命令行版，免安装 .NET：`./LanShareSharp.Cli --config shares.json` |
 
-            两者都是**单文件** exe，网页资源已内嵌。首次启动监听端口时，请在 Windows 防火墙提示中允许“专用网络”访问。
+            Windows 两个版本都是**单文件** exe，网页资源已内嵌。首次启动监听端口时，请在 Windows 防火墙提示中允许“专用网络”访问。
+            树莓派配置与 systemd 示例见仓库 README。

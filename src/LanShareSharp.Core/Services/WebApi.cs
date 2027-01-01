@@ -77,6 +77,15 @@ public static class WebApi
         private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
         private static readonly char[] Separators = { Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar };
 
+        // 跨平台策略：无论在 Windows 还是 Linux，都拒绝 Windows 非法字符、ADS 冒号与保留设备名，
+        // 保证同一个共享目录从 Windows / 手机 / 树莓派访问时行为一致。
+        private static readonly bool IsWindows = OperatingSystem.IsWindows();
+        private static readonly StringComparison PathComparison = IsWindows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        private static readonly char[] InvalidNameChars = Path.GetInvalidFileNameChars()
+            .Concat(new[] { '\\', '/', ':', '*', '?', '"', '<', '>', '|' })
+            .Distinct()
+            .ToArray();
+
         private static readonly EnumerationOptions ListingOptions = new()
         {
             RecurseSubdirectories = false,
@@ -673,14 +682,15 @@ public static class WebApi
         {
             var full = Path.GetFullPath(rootPath);
             var trimmed = full.TrimEnd(Separators);
+            if (trimmed.Length == 0) return Path.DirectorySeparatorChar.ToString(); // Unix 根目录 /
             if (trimmed.EndsWith(':')) trimmed += Path.DirectorySeparatorChar; // 盘符根目录，如 C:\
             return trimmed;
         }
 
         private bool IsWithinRoot(string fullPath)
         {
-            return fullPath.Equals(_rootFull, StringComparison.OrdinalIgnoreCase)
-                || fullPath.StartsWith(_rootPrefix, StringComparison.OrdinalIgnoreCase);
+            return fullPath.Equals(_rootFull, PathComparison)
+                || fullPath.StartsWith(_rootPrefix, PathComparison);
         }
 
         /// <summary>
@@ -703,7 +713,7 @@ public static class WebApi
                 {
                     if (part is "." or ".."
                         || part.EndsWith('.') || part.EndsWith(' ')
-                        || part.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                        || part.IndexOfAny(InvalidNameChars) >= 0)
                     {
                         error = Error(400, "非法路径");
                         return false;
@@ -745,7 +755,7 @@ public static class WebApi
         /// <summary>检查根目录之下的路径分量是否存在符号链接/目录联接，防止通过链接逃逸出共享目录。</summary>
         private bool HasReparsePoint(string fullPath)
         {
-            if (fullPath.Equals(_rootFull, StringComparison.OrdinalIgnoreCase)) return false;
+            if (fullPath.Equals(_rootFull, PathComparison)) return false;
 
             string relative;
             try
@@ -827,7 +837,7 @@ public static class WebApi
             if (name.Length > 255) return "名称过长（最多 255 个字符）";
             if (name is "." or "..") return "名称不合法";
             if (name.EndsWith('.') || name.EndsWith(' ')) return "名称不能以句点或空格结尾";
-            if (name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            if (name.IndexOfAny(InvalidNameChars) >= 0)
                 return "名称包含非法字符（不能包含 \\ / : * ? \" < > |）";
             if (IsReservedDeviceName(name)) return "该名称为 Windows 保留名称，请更换";
             return null;
@@ -970,7 +980,7 @@ public static class WebApi
 
         private static string SanitizeFileName(string name)
         {
-            var invalid = Path.GetInvalidFileNameChars();
+            var invalid = InvalidNameChars;
             var chars = name.Trim().Select(c => invalid.Contains(c) ? '_' : c).ToArray();
             var result = new string(chars).TrimEnd('.', ' ');
             return string.IsNullOrWhiteSpace(result) ? "共享文件" : result;

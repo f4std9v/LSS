@@ -92,6 +92,38 @@
     </div>
   </div>
 
+  <!-- 页内媒体查看器：图片 / 视频 / 音频 / PDF / 文本；不离开当前页面，手机返回键可直接关闭 -->
+  <div id="viewer" class="viewer" hidden role="dialog" aria-modal="true" aria-label="媒体预览">
+    <div class="viewer-top">
+      <button id="viewerBack" class="viewer-back" type="button" aria-label="返回列表">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m11 18-6-6 6-6"/></svg>
+        <span>返回</span>
+      </button>
+      <div class="viewer-title-wrap">
+        <span id="viewerName" class="viewer-name"></span>
+        <span id="viewerCounter" class="viewer-counter"></span>
+      </div>
+      <div class="viewer-actions">
+        <button id="viewerDownload" class="viewer-btn" type="button" title="下载当前文件" aria-label="下载当前文件">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v12"/><path d="m7 11 5 5 5-5"/><path d="M4 20h16"/></svg>
+        </button>
+        <button id="viewerClose" class="viewer-btn" type="button" title="关闭预览" aria-label="关闭预览">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+      </div>
+    </div>
+    <div id="viewerStage" class="viewer-stage">
+      <button id="viewerPrev" class="viewer-nav viewer-prev" type="button" aria-label="上一个" title="上一个">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>
+      </button>
+      <div id="viewerContent" class="viewer-content"></div>
+      <button id="viewerNext" class="viewer-nav viewer-next" type="button" aria-label="下一个" title="下一个">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>
+      </button>
+      <div id="viewerHint" class="viewer-hint">← → 或左右滑动切换 · 返回键退出预览</div>
+    </div>
+  </div>
+
   <section id="queuePanel" class="queue-panel" aria-label="传输队列" hidden>
     <div class="queue-head">
       <div class="queue-title">

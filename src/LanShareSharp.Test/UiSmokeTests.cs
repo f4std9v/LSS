@@ -91,10 +91,16 @@ internal static class UiSmokeTests
             TestRunner.Check("主窗口最小尺寸合理", window.MinWidth >= 900 && window.MinHeight >= 600, $"{window.MinWidth}x{window.MinHeight}");
 
             var tabs = window.FindName("RightTabs") as TabControl;
-            TestRunner.Check("右侧标签页包含 共享设置 / 使用说明",
-                tabs != null && tabs.Items.Count == 2
+            TestRunner.Check("右侧标签页包含 共享设置 / 使用说明 / 偏好设置",
+                tabs != null && tabs.Items.Count == 3
                 && ((TabItem)tabs.Items[0]).Header?.ToString() == "共享设置"
-                && ((TabItem)tabs.Items[1]).Header?.ToString() == "使用说明");
+                && ((TabItem)tabs.Items[1]).Header?.ToString() == "使用说明"
+                && ((TabItem)tabs.Items[2]).Header?.ToString() == "偏好设置");
+            TestRunner.Check("偏好设置页包含开机启动与托盘开关",
+                window.FindName("StartWithWindowsCheckBox") is CheckBox
+                && window.FindName("MinimizeToTrayCheckBox") is CheckBox
+                && window.FindName("DataDirectoryText") is TextBlock
+                && window.FindName("ConfigFilePathText") is TextBlock);
             TestRunner.Check("主窗口嵌入自定义标题栏", window.FindName("TitleBarControl") is TitleBar);
 
             if (window.Content is FrameworkElement root)
@@ -111,6 +117,17 @@ internal static class UiSmokeTests
                 TestRunner.Check("主界面离屏渲染非空白", !IsBlank(bitmap));
                 SavePng(bitmap, "ui-smoke-mainwindow.png");
                 TestRunner.Info($"截图: {Path.Combine(AppContext.BaseDirectory, "ui-smoke-mainwindow.png")}");
+
+                if (tabs != null)
+                {
+                    tabs.SelectedIndex = 2;
+                    root.Measure(new Size(1240, 800));
+                    root.Arrange(new Rect(0, 0, 1240, 800));
+                    root.UpdateLayout();
+                    var prefsBitmap = Render(root, 1240, 800);
+                    TestRunner.Check("偏好设置页离屏渲染非空白", !IsBlank(prefsBitmap));
+                    SavePng(prefsBitmap, "ui-smoke-preferences.png");
+                }
             }
             else
             {

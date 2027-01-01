@@ -11,6 +11,7 @@ var results = new List<(string Name, bool Ok)>
     ("network-helper", NetworkHelperTests.Run()),
     ("web-assets", WebAssetTests.Run()),
     ("web-api", await WebApiTests.RunAsync()),
+    ("desktop-services", DesktopServicesTests.Run()),
     ("ui-smoke", UiSmokeTests.Run())
 };
 

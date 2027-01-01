@@ -6,8 +6,8 @@ using LanShareSharp.Models;
 
 namespace LanShareSharp.Services;
 
-/// <summary>共享配置的 JSON 持久化（默认位于 %AppData%\LanShareSharp\shares.json）。</summary>
-public sealed class ConfigStore
+/// <summary>共享配置的 JSON 持久化（默认位于 %AppData%\LanShareSharp\shares.json，Linux 下为 ~/.config/LanShareSharp/shares.json）。</summary>
+public sealed class ConfigStore : IShareConfigStore
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
@@ -19,8 +19,17 @@ public sealed class ConfigStore
     public string DataDirectory { get; }
     public string ConfigPath { get; }
 
-    public ConfigStore(string? dataDirectory = null)
+    /// <param name="dataDirectory">配置目录；为空时依次使用 LSS_DATA_DIR、系统应用数据目录。</param>
+    /// <param name="configFilePath">直接指定 JSON 配置文件路径（CLI 使用），优先级最高。</param>
+    public ConfigStore(string? dataDirectory = null, string? configFilePath = null)
     {
+        if (!string.IsNullOrWhiteSpace(configFilePath))
+        {
+            ConfigPath = Path.GetFullPath(configFilePath);
+            DataDirectory = Path.GetDirectoryName(ConfigPath) ?? Directory.GetCurrentDirectory();
+            return;
+        }
+
         var env = Environment.GetEnvironmentVariable("LSS_DATA_DIR");
         DataDirectory = !string.IsNullOrWhiteSpace(dataDirectory)
             ? Path.GetFullPath(dataDirectory)
@@ -30,7 +39,7 @@ public sealed class ConfigStore
         ConfigPath = Path.Combine(DataDirectory, "shares.json");
     }
 
-    public List<ShareConfig> Load(out string? warning)
+    public IReadOnlyList<ShareConfig> Load(out string? warning)
     {
         warning = null;
 

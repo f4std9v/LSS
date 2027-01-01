@@ -17,6 +17,7 @@ internal static class ConfigStoreTests
         TestRunner.Safe("empty-list-persists", EmptyListPersists);
         TestRunner.Safe("duplicate-ids-normalized", DuplicateIdsNormalized);
         TestRunner.Safe("corrupt-file-recovers", CorruptFileRecovers);
+        TestRunner.Safe("explicit-config-file", ExplicitConfigFile);
 
         return TestRunner.Failures == before;
     }
@@ -124,6 +125,38 @@ internal static class ConfigStoreTests
             var loaded = store.Load(out var warning);
             TestRunner.Check("重复/空 Id 被修正", warning == null && loaded.Count == 3 && loaded.Select(s => s.Id).Distinct().Count() == 3,
                 string.Join(",", loaded.Select(s => s.Id)));
+        }
+        finally
+        {
+            TestRunner.Cleanup(dir);
+        }
+    }
+
+    private static void ExplicitConfigFile()
+    {
+        var dir = TestRunner.TempDir("store");
+        try
+        {
+            var customPath = Path.Combine(dir, "configs", "pi-shares.json");
+            Directory.CreateDirectory(Path.GetDirectoryName(customPath)!);
+
+            var seed = new[]
+            {
+                new ShareConfig { Name = "树莓派共享", Port = 18080, RootPath = dir, AllowWrite = false }
+            };
+            File.WriteAllText(customPath, JsonSerializer.Serialize(seed, new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+
+            IShareConfigStore store = new ConfigStore(configFilePath: customPath);
+            TestRunner.Check("指定配置文件时 ConfigPath 使用该文件", store.ConfigPath == Path.GetFullPath(customPath), store.ConfigPath);
+            TestRunner.Check("指定配置文件时 DataDirectory 为其所在目录", store.DataDirectory == Path.GetDirectoryName(Path.GetFullPath(customPath)), store.DataDirectory);
+
+            var loaded = store.Load(out var warning);
+            TestRunner.Check("从指定 JSON 文件读取共享", warning == null && loaded.Count == 1 && loaded[0].Name == "树莓派共享" && !loaded[0].AllowWrite);
+
+            loaded[0].Port = 18090;
+            store.Save(loaded);
+            var reloaded = new ConfigStore(configFilePath: customPath).Load(out _);
+            TestRunner.Check("写回同一个指定配置文件", reloaded.Count == 1 && reloaded[0].Port == 18090 && File.Exists(customPath));
         }
         finally
         {

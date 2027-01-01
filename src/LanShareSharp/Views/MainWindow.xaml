@@ -1,7 +1,7 @@
 <Window x:Class="LanShareSharp.Views.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:models="clr-namespace:LanShareSharp.Models"
+        xmlns:models="clr-namespace:LanShareSharp.Models;assembly=LanShareSharp.Core"
         xmlns:views="clr-namespace:LanShareSharp.Views"
         Title="LanShareSharp — 局域网文件共享"
         Icon="/LanShareSharp;component/Assets/app.ico"
@@ -582,6 +582,19 @@
                                         Padding="16,14"
                                         Margin="0,12,0,0">
                                     <StackPanel>
+                                        <TextBlock Text="手机看图片 / 视频" Style="{StaticResource HelpHeading}" />
+                                        <TextBlock Style="{StaticResource HelpText}"
+                                                   Text="• 点击图片、视频文件名或“预览”会在页内播放器打开，不再跳转新页面；按左上角“返回”或手机系统返回键即可回到列表，避开手机 Edge 单独打开 MP4 后无法返回的问题。&#x0a;• 播放器内可切换上一项/下一项（桌面方向键、手机左右滑动），视频采用 playsinline 与 Range 流式播放，并支持直接下载当前文件。" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="16,14"
+                                        Margin="0,12,0,0">
+                                    <StackPanel>
                                         <TextBlock Text="功能说明" Style="{StaticResource HelpHeading}" />
                                         <TextBlock Style="{StaticResource HelpText}"
                                                    Text="• 浏览器端支持目录浏览、筛选、排序、多选打包下载与在线预览。&#x0a;• 上传默认 4 路并发，支持拖拽多个文件、进度与速度显示、取消；同名文件默认自动重命名，也可勾选覆盖。&#x0a;• 下载支持 Range 断点续传；文件夹与多选项目采用流式 ZIP 打包，不压缩、不落盘。&#x0a;• 关闭“允许写入”后为只读共享，服务端会拒绝上传、新建文件夹和删除请求。" />
@@ -611,6 +624,115 @@
                                         <TextBlock Text="配置与安全" Style="{StaticResource HelpHeading}" />
                                         <TextBlock Style="{StaticResource HelpText}"
                                                    Text="• 配置自动保存到 %AppData%\LanShareSharp\shares.json；修改正在运行的共享后点击“保存并应用”会自动重启生效。&#x0a;• 本工具面向可信局域网，没有账号鉴权，请勿将端口直接映射到公网。&#x0a;• 路径穿越、盘符、ADS 冒号、Windows 保留名与符号链接都会被拒绝；HTML/JS 等类型不会以可执行页面形式在线渲染。" />
+                                    </StackPanel>
+                                </Border>
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </TabItem>
+
+                <!-- 标签 3：偏好设置 -->
+                <TabItem Header="偏好设置" Tag="&#xE90F;">
+                    <Border Margin="0,10,0,0"
+                            Background="{StaticResource PanelBrush}"
+                            BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="24,20,16,20">
+                            <StackPanel Margin="0,0,8,8">
+                                <TextBlock Text="偏好设置"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="开机启动、系统托盘与数据位置；这些选项只影响 Windows 管理端。"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           FontSize="12.5"
+                                           Margin="0,5,0,0" />
+
+                                <Border Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="16,14"
+                                        Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="Windows 启动" Style="{StaticResource HelpHeading}" />
+                                        <CheckBox x:Name="StartWithWindowsCheckBox"
+                                                  Style="{StaticResource SwitchCheckBox}"
+                                                  Content="开机自动启动 LanShareSharp（最小化到托盘）"
+                                                  Checked="StartWithWindows_Changed"
+                                                  Unchecked="StartWithWindows_Changed" />
+                                        <TextBlock Text="写入当前用户注册表 HKCU\Software\Microsoft\Windows\CurrentVersion\Run，无需管理员权限。登录 Windows 后自动隐藏到托盘并启动已启用的共享。"
+                                                   Style="{StaticResource FieldHint}"
+                                                   Margin="48,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="16,14"
+                                        Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="系统托盘" Style="{StaticResource HelpHeading}" />
+                                        <CheckBox x:Name="MinimizeToTrayCheckBox"
+                                                  Style="{StaticResource SwitchCheckBox}"
+                                                  Content="关闭窗口时最小化到托盘（共享保持运行）"
+                                                  Checked="MinimizeToTray_Changed"
+                                                  Unchecked="MinimizeToTray_Changed" />
+                                        <TextBlock Text="开启后点击窗口关闭按钮不会退出，共享服务继续运行；左键单击或双击托盘图标恢复窗口，右键菜单可启动/停止全部共享或退出。选择“退出 LanShareSharp”才会停止全部监听并退出进程。"
+                                                   Style="{StaticResource FieldHint}"
+                                                   Margin="48,6,0,0" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="16,14"
+                                        Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="数据位置" Style="{StaticResource HelpHeading}" />
+                                        <TextBlock Text="配置目录"
+                                                   Foreground="{StaticResource DimBrush}"
+                                                   FontSize="11.5"
+                                                   Margin="0,2,0,2" />
+                                        <TextBlock x:Name="DataDirectoryText"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   FontSize="12"
+                                                   TextWrapping="Wrap" />
+                                        <TextBlock Text="配置文件"
+                                                   Foreground="{StaticResource DimBrush}"
+                                                   FontSize="11.5"
+                                                   Margin="0,8,0,2" />
+                                        <TextBlock x:Name="ConfigFilePathText"
+                                                   Foreground="{StaticResource MutedBrush}"
+                                                   FontSize="12"
+                                                   TextWrapping="Wrap" />
+                                        <Button x:Name="OpenDataFolderButton"
+                                                Content="打开配置目录"
+                                                Style="{StaticResource SecondaryButton}"
+                                                Click="OpenDataFolderButton_Click"
+                                                HorizontalAlignment="Left"
+                                                Margin="0,12,0,0"
+                                                Padding="14,8" />
+                                    </StackPanel>
+                                </Border>
+
+                                <Border Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="16,14"
+                                        Margin="0,12,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="跨平台命令行（Linux / 树莓派）" Style="{StaticResource HelpHeading}" />
+                                        <TextBlock Style="{StaticResource HelpText}"
+                                                   Text="• 核心服务已拆分到跨平台 LanShareSharp.Core，WPF 只是 Windows 管理端。&#x0a;• 无界面环境可用同一份 JSON 配置启动：LanShareSharp.Cli --config /path/shares.json&#x0a;• 可用 --check 只校验配置；树莓派可发布 linux-arm64 自包含单文件，详见 README。" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

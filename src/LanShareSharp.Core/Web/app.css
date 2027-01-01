@@ -513,6 +513,167 @@ input[type="checkbox"] { width: 16px; height: 16px; accent-color: #0ea5e9; curso
 .q-cancel { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 7px; }
 .q-cancel svg { width: 14px; height: 14px; }
 
+/* ---------- 页内媒体查看器 ---------- */
+
+body.viewer-open { overflow: hidden; }
+
+.viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: flex;
+  flex-direction: column;
+  background: rgba(4, 8, 14, .975);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  animation: viewerIn .18s ease-out;
+}
+@keyframes viewerIn { from { opacity: 0; } to { opacity: 1; } }
+
+.viewer-top {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  padding-top: calc(10px + env(safe-area-inset-top));
+  background: linear-gradient(180deg, rgba(8, 13, 20, .95), rgba(8, 13, 20, .62));
+  border-bottom: 1px solid rgba(255, 255, 255, .06);
+  z-index: 2;
+}
+.viewer-back {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 14px 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(56, 189, 248, .38);
+  background: rgba(56, 189, 248, .13);
+  color: #bae6fd;
+  font-size: 13.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .15s ease, color .15s ease, border-color .15s ease;
+}
+.viewer-back svg { width: 18px; height: 18px; }
+.viewer-back:hover { background: rgba(56, 189, 248, .24); border-color: rgba(56, 189, 248, .65); color: #fff; }
+.viewer-back:active { transform: translateY(1px); }
+
+.viewer-title-wrap { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+.viewer-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13.5px; font-weight: 600; color: var(--text); }
+.viewer-counter { margin-top: 1px; font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.viewer-counter:empty { display: none; }
+
+.viewer-actions { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; }
+.viewer-btn {
+  width: 40px;
+  height: 40px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, .1);
+  background: rgba(20, 32, 48, .78);
+  color: var(--text);
+  cursor: pointer;
+  transition: background .15s ease, border-color .15s ease, color .15s ease;
+}
+.viewer-btn svg { width: 19px; height: 19px; }
+.viewer-btn:hover { background: rgba(35, 52, 74, .96); border-color: rgba(56, 189, 248, .4); color: #fff; }
+
+.viewer-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10px 64px 18px;
+  overflow: hidden;
+}
+.viewer-content {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.viewer-media {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 8px;
+  user-select: none;
+  -webkit-user-drag: none;
+}
+.viewer-image { box-shadow: 0 24px 80px rgba(0, 0, 0, .65); background: transparent; }
+.viewer-video { width: min(100%, 1180px); background: #000; box-shadow: 0 24px 80px rgba(0, 0, 0, .65); }
+.viewer-audio { width: min(100%, 560px); background: transparent; }
+.viewer-frame { width: 100%; height: 100%; max-width: 1100px; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.viewer-text {
+  width: min(100%, 1000px);
+  height: 100%;
+  margin: 0;
+  padding: 18px 20px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+  background: #0c141f;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, "Cascadia Mono", "Courier New", monospace;
+  font-size: 13px;
+  line-height: 1.65;
+  text-align: left;
+}
+.viewer-message { padding: 24px; color: var(--muted); font-size: 14px; line-height: 1.7; text-align: center; }
+
+.viewer-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 3;
+  width: 46px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, .08);
+  background: rgba(15, 25, 38, .74);
+  color: var(--text);
+  cursor: pointer;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  transition: background .15s ease, border-color .15s ease, opacity .15s ease;
+}
+.viewer-nav svg { width: 24px; height: 24px; }
+.viewer-nav:hover { background: rgba(30, 47, 67, .94); border-color: rgba(56, 189, 248, .4); }
+.viewer-prev { left: 10px; }
+.viewer-next { right: 10px; }
+
+.viewer-hint {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  transform: translateX(-50%);
+  z-index: 1;
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(8, 13, 20, .68);
+  color: var(--dim);
+  font-size: 11.5px;
+  white-space: nowrap;
+  pointer-events: none;
+  opacity: .85;
+}
+
 /* ---------- 弹窗 ---------- */
 
 .modal-backdrop {
@@ -635,6 +796,17 @@ body.readonly .write-only { display: none !important; }
   .queue-list { max-height: 34vh; }
   .state-box { padding: 46px 16px 52px; }
   .drop-card { padding: 32px 22px; }
+  .viewer-top { padding: 8px 10px; padding-top: calc(8px + env(safe-area-inset-top)); gap: 8px; }
+  .viewer-back { height: 38px; padding: 0 13px 0 9px; font-size: 13px; }
+  .viewer-btn { width: 38px; height: 38px; }
+  .viewer-name { font-size: 12.5px; }
+  .viewer-stage { padding: 6px 8px calc(66px + env(safe-area-inset-bottom)); }
+  .viewer-nav { top: auto; bottom: calc(10px + env(safe-area-inset-bottom)); transform: none; width: 48px; height: 48px; border-radius: 50%; background: rgba(20, 34, 52, .92); }
+  .viewer-prev { left: 16px; }
+  .viewer-next { right: 16px; }
+  .viewer-hint { display: none; }
+  .viewer-frame { border-radius: 8px; }
+  .viewer-text { padding: 14px; font-size: 12.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

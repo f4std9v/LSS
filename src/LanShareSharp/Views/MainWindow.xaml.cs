@@ -27,32 +27,55 @@ public partial class MainWindow : Window
         nameof(ShareConfig.Enabled)
     };
 
-    private readonly ConfigStore _store;
+    private readonly IShareConfigStore _store;
+    private readonly IShareHostFactory _hostFactory;
+    private readonly StartupService _startupService;
+    private readonly UiSettingsStore _uiSettingsStore;
+    private readonly UiSettings _uiSettings;
     private readonly bool _autoStart;
     private readonly ObservableCollection<ShareConfig> _shares = new();
-    private readonly Dictionary<Guid, ShareServer> _servers = new();
+    private readonly Dictionary<Guid, IShareHost> _servers = new();
     private readonly DispatcherTimer _autoSaveTimer;
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
 
+    private TrayIcon? _trayIcon;
     private ShareConfig? _selected;
     private bool _initialized;
     private bool _closing;
     private bool _allowClose;
     private bool _suppressAutoSave;
+    private bool _exitRequested;
+    private bool _minimizeToTray;
+    private bool _loadingPreferences;
+    private readonly bool _startMinimized;
 
     /// <summary>XAML / 正常运行使用的无参构造。</summary>
-    public MainWindow() : this(null, autoStart: true)
+    public MainWindow() : this(null, null, autoStart: true)
     {
     }
 
     /// <summary>测试可注入临时配置目录，并关闭自动启动。</summary>
-    public MainWindow(ConfigStore? store, bool autoStart)
+    public MainWindow(IShareConfigStore? store, bool autoStart) : this(store, null, autoStart)
+    {
+    }
+
+    /// <summary>可注入配置存储与共享宿主工厂（便于测试或替换为其他宿主实现）。</summary>
+    public MainWindow(IShareConfigStore? store, IShareHostFactory? hostFactory, bool autoStart)
     {
         _store = store ?? new ConfigStore();
+        _hostFactory = hostFactory ?? new ShareServerFactory();
         _autoStart = autoStart;
+        _startupService = new StartupService();
+        _uiSettingsStore = new UiSettingsStore(_store.DataDirectory);
+        _uiSettings = _uiSettingsStore.Load();
+        _minimizeToTray = _uiSettings.MinimizeToTray;
+        _startMinimized = Environment.GetCommandLineArgs()
+            .Any(a => string.Equals(a, StartupService.MinimizedArgument, StringComparison.OrdinalIgnoreCase));
 
         InitializeComponent();
         ShareList.ItemsSource = _shares;
+        DataDirectoryText.Text = _store.DataDirectory;
+        ConfigFilePathText.Text = _store.ConfigPath;
 
         _autoSaveTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(650) };
         _autoSaveTimer.Tick += (_, _) =>
@@ -104,7 +127,7 @@ public partial class MainWindow : Window
         _initialized = true;
 
         string? warning;
-        List<ShareConfig> loaded;
+        IReadOnlyList<ShareConfig> loaded;
         try
         {
             loaded = _store.Load(out warning);
@@ -135,16 +158,31 @@ public partial class MainWindow : Window
             return;
         }
 
+        InitializeDesktopIntegration();
+
         await RunLifecycleAsync(async () =>
         {
             await StartEnabledSharesAsync();
             if (!string.IsNullOrEmpty(warning)) SetStatus(warning, true);
         });
+
+        // 由开机自启动（--minimized）拉起时，启动完共享后隐藏到托盘
+        if (_startMinimized && _trayIcon != null) HideToTray(showBalloon: true);
     }
 
     private async void Window_Closing(object? sender, CancelEventArgs e)
     {
         if (_allowClose) return;
+
+        // 开启“关闭窗口时最小化到托盘”后，关闭按钮只隐藏窗口，共享服务继续运行；
+        // 托盘菜单“退出 LanShareSharp”会设置 _exitRequested 并真正走停止流程。
+        if (!_exitRequested && _minimizeToTray && _trayIcon != null)
+        {
+            e.Cancel = true;
+            HideToTray(showBalloon: true);
+            return;
+        }
+
         e.Cancel = true;
         if (_closing) return;
 
@@ -179,8 +217,133 @@ public partial class MainWindow : Window
         }
         finally
         {
+            _trayIcon?.Dispose();
+            _trayIcon = null;
             _allowClose = true;
             Close();
+        }
+    }
+
+    // ---------- 托盘、开机启动与偏好设置 ----------
+
+    private void InitializeDesktopIntegration()
+    {
+        _loadingPreferences = true;
+        try
+        {
+            StartWithWindowsCheckBox.IsChecked = _startupService.IsEnabled();
+            MinimizeToTrayCheckBox.IsChecked = _minimizeToTray;
+            DataDirectoryText.Text = _store.DataDirectory;
+            ConfigFilePathText.Text = _store.ConfigPath;
+        }
+        finally
+        {
+            _loadingPreferences = false;
+        }
+
+        try
+        {
+            _trayIcon = new TrayIcon("LanShareSharp");
+            _trayIcon.ShowRequested += RestoreFromTray;
+            _trayIcon.StartAllRequested += OnTrayStartAll;
+            _trayIcon.StopAllRequested += OnTrayStopAll;
+            _trayIcon.ExitRequested += ExitFromTray;
+            UpdateTrayStatus();
+        }
+        catch (Exception ex)
+        {
+            _trayIcon = null;
+            SetStatus($"系统托盘初始化失败：{ex.Message}", true);
+        }
+    }
+
+    private void OnTrayStartAll() => _ = RunLifecycleAsync(StartAllSharesAsync);
+
+    private void OnTrayStopAll() => _ = RunLifecycleAsync(StopAllSharesAsync);
+
+    private void RestoreFromTray()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        Activate();
+        Topmost = true;
+        Topmost = false;
+        Focus();
+    }
+
+    private void HideToTray(bool showBalloon)
+    {
+        Hide();
+        if (showBalloon)
+        {
+            _trayIcon?.ShowBalloon("LanShareSharp 仍在运行", "共享服务保持开启。左键托盘图标恢复窗口，右键选择“退出”可完全退出。");
+        }
+    }
+
+    private void ExitFromTray()
+    {
+        _exitRequested = true;
+        Close();
+    }
+
+    private void UpdateTrayStatus(int? runningCount = null)
+    {
+        if (_trayIcon == null) return;
+        var running = runningCount ?? _shares.Count(s => s.IsRunning);
+        _trayIcon.UpdateStatus(
+            $"LanShareSharp · {running}/{_shares.Count} 个共享运行中",
+            canStartAll: _shares.Any(s => !s.IsRunning),
+            canStopAll: running > 0);
+    }
+
+    private void StartWithWindows_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingPreferences || !_autoStart) return;
+
+        var want = StartWithWindowsCheckBox.IsChecked == true;
+        try
+        {
+            _startupService.SetEnabled(want);
+            SetStatus(want ? "已开启开机自动启动（登录 Windows 后最小化到托盘）" : "已关闭开机自动启动", false);
+        }
+        catch (Exception ex)
+        {
+            _loadingPreferences = true;
+            try { StartWithWindowsCheckBox.IsChecked = _startupService.IsEnabled(); }
+            finally { _loadingPreferences = false; }
+            SetStatus($"设置开机启动失败：{ex.Message}", true);
+        }
+    }
+
+    private void MinimizeToTray_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingPreferences || !_autoStart) return;
+
+        _minimizeToTray = MinimizeToTrayCheckBox.IsChecked == true;
+        _uiSettings.MinimizeToTray = _minimizeToTray;
+        try
+        {
+            _uiSettingsStore.Save(_uiSettings);
+            SetStatus(_minimizeToTray
+                ? "已开启：关闭窗口时最小化到托盘，共享保持运行"
+                : "已关闭：关闭窗口时将停止全部共享并退出", false);
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"保存偏好设置失败：{ex.Message}", true);
+        }
+    }
+
+    private void OpenDataFolderButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Directory.CreateDirectory(_store.DataDirectory);
+            Process.Start(new ProcessStartInfo { FileName = _store.DataDirectory, UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            SetStatus($"无法打开配置目录：{ex.Message}", true);
         }
     }
 
@@ -250,6 +413,7 @@ public partial class MainWindow : Window
         EmptyListHint.Visibility = _shares.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         StartAllButton.IsEnabled = _shares.Any(s => !s.IsRunning);
         StopAllButton.IsEnabled = running > 0;
+        UpdateTrayStatus(running);
     }
 
     private void UpdateActionState()
@@ -386,7 +550,7 @@ public partial class MainWindow : Window
 
         try
         {
-            var server = await ShareServer.StartAsync(share);
+            var server = await _hostFactory.StartAsync(share);
             _servers[share.Id] = server;
             share.MarkRunning(share.ConfigSignature, server.Port, server.LocalUrl, server.PrimaryUrl, server.UrlsText);
 
@@ -526,44 +690,48 @@ public partial class MainWindow : Window
 
     private async void StartAllButton_Click(object sender, RoutedEventArgs e)
     {
-        await RunLifecycleAsync(async () =>
-        {
-            var targets = _shares.Where(s => !s.IsRunning).ToList();
-            if (targets.Count == 0)
-            {
-                SetStatus("所有共享都已在运行", false);
-                return;
-            }
-
-            var started = 0;
-            foreach (var share in targets)
-            {
-                if (await StartShareAsync(share, showStatus: false)) started++;
-            }
-
-            var failed = targets.Count - started;
-            SetStatus(
-                failed == 0
-                    ? $"已启动 {started} 个共享"
-                    : $"启动完成：{started} 个成功，{failed} 个失败，请查看左侧状态",
-                failed > 0);
-        });
+        await RunLifecycleAsync(StartAllSharesAsync);
     }
 
     private async void StopAllButton_Click(object sender, RoutedEventArgs e)
     {
-        await RunLifecycleAsync(async () =>
-        {
-            var targets = _shares.Where(s => s.IsRunning || _servers.ContainsKey(s.Id)).ToList();
-            if (targets.Count == 0)
-            {
-                SetStatus("当前没有运行中的共享", false);
-                return;
-            }
+        await RunLifecycleAsync(StopAllSharesAsync);
+    }
 
-            foreach (var share in targets) await StopShareAsync(share, showStatus: false);
-            SetStatus($"已停止全部共享（{targets.Count} 个）", false);
-        });
+    private async Task StartAllSharesAsync()
+    {
+        var targets = _shares.Where(s => !s.IsRunning).ToList();
+        if (targets.Count == 0)
+        {
+            SetStatus("所有共享都已在运行", false);
+            return;
+        }
+
+        var started = 0;
+        foreach (var share in targets)
+        {
+            if (await StartShareAsync(share, showStatus: false)) started++;
+        }
+
+        var failed = targets.Count - started;
+        SetStatus(
+            failed == 0
+                ? $"已启动 {started} 个共享"
+                : $"启动完成：{started} 个成功，{failed} 个失败，请查看左侧状态",
+            failed > 0);
+    }
+
+    private async Task StopAllSharesAsync()
+    {
+        var targets = _shares.Where(s => s.IsRunning || _servers.ContainsKey(s.Id)).ToList();
+        if (targets.Count == 0)
+        {
+            SetStatus("当前没有运行中的共享", false);
+            return;
+        }
+
+        foreach (var share in targets) await StopShareAsync(share, showStatus: false);
+        SetStatus($"已停止全部共享（{targets.Count} 个）", false);
     }
 
     private void AddButton_Click(object sender, RoutedEventArgs e)
