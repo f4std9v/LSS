@@ -20,7 +20,7 @@ Windows 下的局域网高速文件共享服务：**WPF 管理端 + 跨平台 Co
   - 系统托盘图标常驻：左键/双击恢复主窗口，右键菜单可“显示主窗口 / 启动全部共享 / 停止全部共享 / 退出 LanShareSharp”。
   - “偏好设置”页可开关 **开机自动启动**（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，命令附带 `--minimized`，无需管理员权限）与 **关闭窗口时最小化到托盘**（默认开启）。开启后点击关闭按钮只隐藏窗口、共享继续运行；只有托盘菜单“退出”才会停止全部监听并退出进程。
   - 偏好保存在配置目录的 `ui-settings.json`。
-- **阿里云域名解析同步（DDNS）**：WPF 管理端设有独立的 **DDNS 同步** 标签页，可填写阿里云 AccessKey、主域名（如 `doer.ltd`）与主机记录（`www`、`@`、`download` 等），选择 **解析为外网 IP（默认，保持现状）或内网 IP（仅局域网访问）**；支持读取 A 记录、立即同步、每 5 分钟自动同步与状态提示。公网 IP 变化时自动更新已有 A 记录，不存在则新建；内网模式使用本机选定的局域网 IPv4 解析，不请求公网 IP 服务。AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 `ui-settings.json`。
+- **阿里云域名解析同步（DDNS）**：WPF 管理端设有独立的 **DDNS 同步** 标签页，可填写阿里云 AccessKey、主域名（如 `doer.ltd`）与主机记录（默认 `lss`，也可填 `www`、`@`、`download` 等），选择 **解析为外网 IP（默认，保持现状）或内网 IP（仅局域网访问）**；支持读取 A 记录、立即同步、每 5 分钟自动同步与状态提示。公网 IP 变化时自动更新已有 A 记录，不存在则新建；内网模式使用本机选定的局域网 IPv4 解析，不请求公网 IP 服务。AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 `ui-settings.json`。
 - **CLI（跨平台 / 树莓派）**：`LanShareSharp.Cli --config shares.json` 按同一份 JSON 配置启动共享；支持 `--check` 只校验配置、`--help`、`--version`；收到 Ctrl+C / SIGTERM 时优雅停止全部共享。
 - **安全防护**：拒绝 `..` 穿越、盘符/UNC、ADS 冒号、Windows 保留名、非法字符；拒绝访问/删除符号链接与目录联接；路径校验策略在 Windows / Linux 保持一致；HTML/SVG 等不会以可执行页面形式在线渲染。
 
@@ -70,9 +70,9 @@ WPF 管理端 **DDNS 同步** 标签页（已从“偏好设置”独立为单�
 
 1. 在“偏好设置 → 解析地址类型”中选择：
    - **不勾选“解析为内网 IP”**：使用公网 IP 解析（默认，保持现状），自动获取本机公网 IPv4 并写入阿里云 A 记录。
-   - **勾选“解析为内网 IP（仅局域网内访问）”**：不请求公网 IP 服务，改用本机内网 IPv4；页面会列出检测到的所有局域网 IPv4，点击选择要解析的地址（可点“重新检测”刷新），例如同一 Wi-Fi 下的手机访问 `http://download.doer.ltd:8080` 会解析到该内网地址。
+   - **勾选“解析为内网 IP（仅局域网内访问）”**：不请求公网 IP 服务，改用本机内网 IPv4；页面会列出检测到的所有局域网 IPv4，点击选择要解析的地址（可点“重新检测”刷新），例如同一 Wi-Fi 下的手机访问 `http://lss.doer.ltd:8080` 会解析到该内网地址。
 2. 在阿里云 RAM 控制台新建子账号，仅授予 `AliyunDNSFullAccess`（或仅含 `alidns:DescribeDomainRecords`、`alidns:UpdateDomainRecord`、`alidns:AddDomainRecord` 的自定义策略），为其创建 AccessKey。**不要使用主账号 AccessKey**。
-3. 在“DDNS 同步”页填写 AccessKey ID、AccessKey Secret、主域名（例如 `doer.ltd`）和主机记录（例如 `www`、`download`、`@`）。
+3. 在“DDNS 同步”页填写 AccessKey ID、AccessKey Secret、主域名（例如 `doer.ltd`）和主机记录（默认 `lss`，也可填 `www`、`download`、`@` 等）。
 4. 点击 **测试连接 / 读取记录**：验证 Key 与域名权限，并列出该域名下所有 A 记录；点击列表中的记录可自动填入主机记录。
 5. 点击 **立即同步 IP**：按当前“外网/内网”选择确定目标 IP，在阿里云上查找匹配的 A 记录；不存在则新建（TTL 600），已存在但值不同则更新，已一致则不变。
 6. 打开 **自动同步 IP 到阿里云（每 5 分钟检查一次）**：应用运行期间每 5 分钟检查目标 IP（外网模式查公网 IP，内网模式取所选内网 IP），未变化时跳过阿里云 API 调用；变化时自动更新。切换外网/内网或更换内网 IP 后会清空上次同步记录，让自动同步重新写入一次。

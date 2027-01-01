@@ -906,12 +906,12 @@
                                                 <TextBox x:Name="AliyunRecordPrefixBox"
                                                          TextChanged="AliyunText_Changed"
                                                          FontSize="13"
-                                                         ToolTip="例如 www、download、@（根域名）" />
+                                                         ToolTip="默认 lss，例如 lss、download、@（根域名）" />
                                             </StackPanel>
                                         </Grid>
                                         <TextBlock Style="{StaticResource FieldHint}"
                                                    Margin="0,7,0,0"
-                                                   Text="主机记录：www 表示 www.doer.ltd，@ 表示根域名 doer.ltd，也可填 download 等已有记录；读取记录后可直接点击列表选择。" />
+                                                   Text="主机记录：默认 lss 表示 lss.doer.ltd，@ 表示根域名 doer.ltd；也可填 download 等已有记录，读取记录后可直接点击列表选择。" />
 
                                         <WrapPanel Margin="0,12,0,0">
                                             <Button x:Name="AliyunLoadRecordsButton"

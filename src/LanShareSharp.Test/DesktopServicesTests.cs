@@ -75,7 +75,9 @@ internal static class DesktopServicesTests
         {
             var store = new UiSettingsStore(dir);
             TestRunner.Check("偏好文件位于数据目录", store.SettingsPath == Path.Combine(dir, "ui-settings.json"), store.SettingsPath);
-            TestRunner.Check("默认关闭窗口最小化到托盘", store.Load().MinimizeToTray);
+            var defaults = store.Load();
+            TestRunner.Check("默认关闭窗口最小化到托盘", defaults.MinimizeToTray);
+            TestRunner.Check("默认 DDNS 主机记录为 lss", defaults.AliyunRecordPrefix == "lss", defaults.AliyunRecordPrefix);
 
             store.Save(new UiSettings { MinimizeToTray = false });
             TestRunner.Check("偏好保存后可读回", !new UiSettingsStore(dir).Load().MinimizeToTray);

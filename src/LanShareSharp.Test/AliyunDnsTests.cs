@@ -30,6 +30,8 @@ internal static class AliyunDnsTests
 
     private static void SettingsValidation()
     {
+        TestRunner.Check("默认主机记录为 lss", new AliyunDnsSettings().RecordPrefix == "lss" && new AliyunDnsSettings().NormalizedPrefix() == "lss", new AliyunDnsSettings().RecordPrefix);
+
         var settings = new AliyunDnsSettings
         {
             AccessKeyId = "ak",

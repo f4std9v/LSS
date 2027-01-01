@@ -260,7 +260,7 @@ public partial class MainWindow : Window
             AliyunAccessKeyIdBox.Text = _uiSettings.AliyunAccessKeyId ?? string.Empty;
             AliyunAccessKeySecretBox.Password = SecretProtector.Unprotect(_uiSettings.AliyunAccessKeySecretProtected);
             AliyunDomainBox.Text = _uiSettings.AliyunDomain ?? string.Empty;
-            AliyunRecordPrefixBox.Text = string.IsNullOrWhiteSpace(_uiSettings.AliyunRecordPrefix) ? "www" : _uiSettings.AliyunRecordPrefix;
+            AliyunRecordPrefixBox.Text = string.IsNullOrWhiteSpace(_uiSettings.AliyunRecordPrefix) ? "lss" : _uiSettings.AliyunRecordPrefix;
             AliyunAutoSyncCheckBox.IsChecked = _uiSettings.AliyunAutoSync;
             AliyunUseLanIpCheckBox.IsChecked = _uiSettings.AliyunUseLanIp;
             RefreshLanIpList(string.IsNullOrWhiteSpace(_uiSettings.AliyunLanIp) ? null : _uiSettings.AliyunLanIp);

@@ -17,8 +17,8 @@ public sealed class AliyunDnsSettings
     /// <summary>主域名，例如 doer.ltd。</summary>
     public string DomainName { get; set; } = string.Empty;
 
-    /// <summary>主机记录，例如 www、download、@。</summary>
-    public string RecordPrefix { get; set; } = "www";
+    /// <summary>主机记录，默认 lss（即 lss.主域名），也可填 www、download、@ 等。</summary>
+    public string RecordPrefix { get; set; } = "lss";
 
     /// <summary>true 时把域名解析为本机内网 IP（仅局域网访问）；false 时解析为公网 IP（默认，保持现状）。</summary>
     public bool UseLanIp { get; set; }
