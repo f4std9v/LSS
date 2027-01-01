@@ -6,6 +6,9 @@ namespace LanShareSharp.Services;
 /// </summary>
 public sealed class AliyunDnsSyncService
 {
+    /// <summary>本工具新建解析记录时自动写入的备注。</summary>
+    public const string DefaultRecordRemark = "From LanShareSharp";
+
     private readonly PublicIpService _publicIpService;
     private readonly IAliyunDnsClient _dnsClient;
     private readonly Func<IReadOnlyList<string>> _lanAddressProvider;
@@ -72,6 +75,25 @@ public sealed class AliyunDnsSyncService
         if (matching.Count == 0)
         {
             var created = await _dnsClient.AddDomainRecordAsync(domain, rr, ip, 600, cancellationToken).ConfigureAwait(false);
+
+            // 新建记录后通过 UpdateDomainRecordRemark 写入备注；备注失败不影响解析记录本身
+            if (!string.IsNullOrEmpty(created.RecordId))
+            {
+                try
+                {
+                    await _dnsClient.UpdateDomainRecordRemarkAsync(created.RecordId, DefaultRecordRemark, cancellationToken).ConfigureAwait(false);
+                    created = created with { Remark = DefaultRecordRemark };
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw;
+                }
+                catch
+                {
+                    // 例如 RAM 策略未授予 alidns:UpdateDomainRecordRemark：记录已创建成功，忽略备注失败
+                }
+            }
+
             return new AliyunDnsSyncResult(AliyunDnsSyncAction.Created, domain, rr, ip, new[] { created });
         }
 

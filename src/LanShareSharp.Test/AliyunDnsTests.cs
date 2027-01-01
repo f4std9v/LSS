@@ -18,6 +18,7 @@ internal static class AliyunDnsTests
         TestRunner.Safe("client-describe-pagination", ClientDescribePagination);
         TestRunner.Safe("client-update-record", ClientUpdateRecord);
         TestRunner.Safe("client-add-record", ClientAddRecord);
+        TestRunner.Safe("client-update-remark", ClientUpdateRemark);
         TestRunner.Safe("client-error-mapping", ClientErrorMapping);
         TestRunner.Safe("public-ip-fallback", PublicIpFallback);
         TestRunner.Safe("public-ip-all-fail", PublicIpAllFail);
@@ -118,7 +119,7 @@ internal static class AliyunDnsTests
             return page == "1"
                 ? StubHandler.Json("""
                     {"TotalCount":2,"PageNumber":1,"PageSize":500,"DomainRecords":{"Record":[
-                      {"RecordId":"111","RR":"www","Type":"A","Value":"1.1.1.1","Line":"default","TTL":600,"DomainName":"doer.ltd"}
+                      {"RecordId":"111","RR":"www","Type":"A","Value":"1.1.1.1","Line":"default","TTL":600,"DomainName":"doer.ltd","Remark":"From LanShareSharp"}
                     ]},"RequestId":"req-1"}
                     """)
                 : StubHandler.Json("""
@@ -141,6 +142,7 @@ internal static class AliyunDnsTests
         TestRunner.Check("分页读取全部 A 记录", records.Count == 2 && handler.Requests.Count == 2, $"records={records.Count} requests={handler.Requests.Count}");
         TestRunner.Check("记录字段解析正确",
             records.Count == 2 && records[0].RecordId == "111" && records[0].RR == "www" && records[0].Value == "1.1.1.1" && records[0].Ttl == 600
+            && records[0].Remark == "From LanShareSharp"
             && records[1].RecordId == "222" && records[1].RR == "@" && records[1].Value == "2.2.2.2",
             records.Count == 2 ? $"{records[0].RR}={records[0].Value}, {records[1].RR}={records[1].Value}" : "count mismatch");
 
@@ -212,6 +214,28 @@ internal static class AliyunDnsTests
             && query.GetValueOrDefault("Type") == "A"
             && query.GetValueOrDefault("Value") == "198.51.100.7"
             && query.GetValueOrDefault("TTL") == "600",
+            captured);
+    }
+
+    private static void ClientUpdateRemark()
+    {
+        string? captured = null;
+        var handler = new StubHandler(request =>
+        {
+            captured = request.RequestUri!.Query;
+            return StubHandler.Json("{\"RequestId\":\"req-remark\"}");
+        });
+
+        using var http = new HttpClient(handler);
+        using var client = new AliyunDnsClient("test-ak", "test-secret", http);
+        client.UpdateDomainRecordRemarkAsync("900", AliyunDnsSyncService.DefaultRecordRemark).GetAwaiter().GetResult();
+        var query = ParseQuery(captured ?? string.Empty);
+
+        TestRunner.Check("UpdateDomainRecordRemark 参数正确",
+            query.GetValueOrDefault("Action") == "UpdateDomainRecordRemark"
+            && query.GetValueOrDefault("RecordId") == "900"
+            && query.GetValueOrDefault("Remark") == "From LanShareSharp"
+            && !string.IsNullOrWhiteSpace(query.GetValueOrDefault("Signature")),
             captured);
     }
 
@@ -301,6 +325,22 @@ internal static class AliyunDnsTests
                 result.Action == AliyunDnsSyncAction.Created && result.RecordFqdn == "download.doer.ltd" && result.Ip == "203.0.113.8"
                 && ctx.Client.AddCalls == 1 && ctx.Client.LastAddedRr == "download" && ctx.Client.LastAddedValue == "203.0.113.8" && ctx.Client.UpdateCalls == 0,
                 $"{result.Action} add={ctx.Client.AddCalls} rr={ctx.Client.LastAddedRr}");
+            TestRunner.Check("新建记录后自动写入备注 From LanShareSharp",
+                ctx.Client.RemarkCalls == 1 && ctx.Client.LastRemarkRecordId == "900" && ctx.Client.LastRemark == "From LanShareSharp"
+                && result.Records.Count == 1 && result.Records[0].Remark == "From LanShareSharp",
+                $"remarkCalls={ctx.Client.RemarkCalls} recordId={ctx.Client.LastRemarkRecordId} remark={ctx.Client.LastRemark} result={result.Records.FirstOrDefault()?.Remark}");
+        }
+
+        // 1b) 备注写入失败（如缺少 UpdateDomainRecordRemark 权限）不影响记录创建
+        {
+            using var ctx = new SyncContext("203.0.113.8");
+            ctx.Client.ThrowOnRemark = true;
+            var settings = ctx.Settings("download", "");
+            var result = ctx.Service.SyncAsync(settings, force: true).GetAwaiter().GetResult();
+            TestRunner.Check("备注写入失败不影响解析记录创建",
+                result.Action == AliyunDnsSyncAction.Created && ctx.Client.AddCalls == 1 && ctx.Client.RemarkCalls == 1
+                && ctx.Client.LastRemark == "From LanShareSharp" && result.Records.Count == 1 && result.Records[0].Remark == null,
+                $"action={result.Action} add={ctx.Client.AddCalls} remarkCalls={ctx.Client.RemarkCalls} remark={(result.Records.Count > 0 ? result.Records[0].Remark : "no-record")}");
         }
 
         // 2) 已有记录且 IP 不同 -> 更新
@@ -314,6 +354,7 @@ internal static class AliyunDnsTests
                 && ctx.Client.UpdateCalls == 1 && ctx.Client.LastUpdatedId == "111" && ctx.Client.LastUpdatedRr == "www"
                 && ctx.Client.LastUpdatedValue == "203.0.113.8" && ctx.Client.LastUpdatedTtl == 600 && ctx.Client.AddCalls == 0,
                 $"{result.Action} update={ctx.Client.UpdateCalls} id={ctx.Client.LastUpdatedId}");
+            TestRunner.Check("更新已有记录时不改写其备注", ctx.Client.RemarkCalls == 0, ctx.Client.RemarkCalls.ToString());
         }
 
         // 3) 根域名 @ 已有记录且 IP 相同 -> 不变
@@ -482,6 +523,10 @@ internal static class AliyunDnsTests
         public int DescribeCalls { get; private set; }
         public int AddCalls { get; private set; }
         public int UpdateCalls { get; private set; }
+        public int RemarkCalls { get; private set; }
+        public bool ThrowOnRemark { get; set; }
+        public string? LastRemarkRecordId { get; private set; }
+        public string? LastRemark { get; private set; }
         public string? LastAddedRr { get; private set; }
         public string? LastAddedValue { get; private set; }
         public string? LastUpdatedId { get; private set; }
@@ -514,6 +559,15 @@ internal static class AliyunDnsTests
             LastUpdatedValue = value;
             LastUpdatedTtl = ttl;
             return Task.FromResult(new AliyunDnsRecord(recordId, rr, type, value, null, ttl, null));
+        }
+
+        public Task UpdateDomainRecordRemarkAsync(string recordId, string remark, CancellationToken cancellationToken = default)
+        {
+            RemarkCalls++;
+            LastRemarkRecordId = recordId;
+            LastRemark = remark;
+            if (ThrowOnRemark) throw new AliyunDnsException("Forbidden.RAM", "当前 AccessKey 没有云解析 DNS 权限");
+            return Task.CompletedTask;
         }
     }
 

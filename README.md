@@ -20,7 +20,7 @@ Windows 下的局域网高速文件共享服务：**WPF 管理端 + 跨平台 Co
   - 系统托盘图标常驻：左键/双击恢复主窗口，右键菜单可“显示主窗口 / 启动全部共享 / 停止全部共享 / 退出 LanShareSharp”。
   - “偏好设置”页可开关 **开机自动启动**（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，命令附带 `--minimized`，无需管理员权限）与 **关闭窗口时最小化到托盘**（默认开启）。开启后点击关闭按钮只隐藏窗口、共享继续运行；只有托盘菜单“退出”才会停止全部监听并退出进程。
   - 偏好保存在配置目录的 `ui-settings.json`。
-- **阿里云域名解析同步（DDNS）**：WPF 管理端设有独立的 **DDNS 同步** 标签页，可填写阿里云 AccessKey、主域名（如 `doer.ltd`）与主机记录（默认 `lss`，也可填 `www`、`@`、`download` 等），选择 **解析为外网 IP（默认，保持现状）或内网 IP（仅局域网访问）**；支持读取 A 记录、立即同步、每 5 分钟自动同步与状态提示。公网 IP 变化时自动更新已有 A 记录，不存在则新建；内网模式使用本机选定的局域网 IPv4 解析，不请求公网 IP 服务。AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 `ui-settings.json`。
+- **阿里云域名解析同步（DDNS）**：WPF 管理端设有独立的 **DDNS 同步** 标签页，可填写阿里云 AccessKey、主域名（如 `doer.ltd`）与主机记录（默认 `lss`，也可填 `www`、`@`、`download` 等），选择 **解析为外网 IP（默认，保持现状）或内网 IP（仅局域网访问）**；支持读取 A 记录、立即同步、每 5 分钟自动同步与状态提示。公网 IP 变化时自动更新已有 A 记录，不存在则新建（新建时自动写入备注 `From LanShareSharp`）；内网模式使用本机选定的局域网 IPv4 解析，不请求公网 IP 服务。AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 `ui-settings.json`。
 - **CLI（跨平台 / 树莓派）**：`LanShareSharp.Cli --config shares.json` 按同一份 JSON 配置启动共享；支持 `--check` 只校验配置、`--help`、`--version`；收到 Ctrl+C / SIGTERM 时优雅停止全部共享。
 - **安全防护**：拒绝 `..` 穿越、盘符/UNC、ADS 冒号、Windows 保留名、非法字符；拒绝访问/删除符号链接与目录联接；路径校验策略在 Windows / Linux 保持一致；HTML/SVG 等不会以可执行页面形式在线渲染。
 
@@ -71,15 +71,15 @@ WPF 管理端 **DDNS 同步** 标签页（已从“偏好设置”独立为单�
 1. 在“偏好设置 → 解析地址类型”中选择：
    - **不勾选“解析为内网 IP”**：使用公网 IP 解析（默认，保持现状），自动获取本机公网 IPv4 并写入阿里云 A 记录。
    - **勾选“解析为内网 IP（仅局域网内访问）”**：不请求公网 IP 服务，改用本机内网 IPv4；页面会列出检测到的所有局域网 IPv4，点击选择要解析的地址（可点“重新检测”刷新），例如同一 Wi-Fi 下的手机访问 `http://lss.doer.ltd:8080` 会解析到该内网地址。
-2. 在阿里云 RAM 控制台新建子账号，仅授予 `AliyunDNSFullAccess`（或仅含 `alidns:DescribeDomainRecords`、`alidns:UpdateDomainRecord`、`alidns:AddDomainRecord` 的自定义策略），为其创建 AccessKey。**不要使用主账号 AccessKey**。
+2. 在阿里云 RAM 控制台新建子账号，仅授予 `AliyunDNSFullAccess`（或仅含 `alidns:DescribeDomainRecords`、`alidns:UpdateDomainRecord`、`alidns:AddDomainRecord`、`alidns:UpdateDomainRecordRemark` 的自定义策略），为其创建 AccessKey。**不要使用主账号 AccessKey**。
 3. 在“DDNS 同步”页填写 AccessKey ID、AccessKey Secret、主域名（例如 `doer.ltd`）和主机记录（默认 `lss`，也可填 `www`、`download`、`@` 等）。
 4. 点击 **测试连接 / 读取记录**：验证 Key 与域名权限，并列出该域名下所有 A 记录；点击列表中的记录可自动填入主机记录。
-5. 点击 **立即同步 IP**：按当前“外网/内网”选择确定目标 IP，在阿里云上查找匹配的 A 记录；不存在则新建（TTL 600），已存在但值不同则更新，已一致则不变。
+5. 点击 **立即同步 IP**：按当前“外网/内网”选择确定目标 IP，在阿里云上查找匹配的 A 记录；不存在则新建（TTL 600，并通过 `UpdateDomainRecordRemark` 自动写入备注 `From LanShareSharp`），已存在但值不同则更新（不改动已有备注），已一致则不变。备注写入失败（例如 RAM 策略缺少 `alidns:UpdateDomainRecordRemark`）不会影响解析记录创建。
 6. 打开 **自动同步 IP 到阿里云（每 5 分钟检查一次）**：应用运行期间每 5 分钟检查目标 IP（外网模式查公网 IP，内网模式取所选内网 IP），未变化时跳过阿里云 API 调用；变化时自动更新。切换外网/内网或更换内网 IP 后会清空上次同步记录，让自动同步重新写入一次。
 
 实现说明：
 
-- 阿里云官方提供 .NET SDK：`AlibabaCloud.SDK.Alidns20150109`（配合 `AlibabaCloud.OpenApiClient`）；本项目为避免引入额外依赖、保持单文件发布轻量，在 `LanShareSharp.Core` 中直接实现阿里云公开的 RPC 签名协议（`AliyunRpcSigner`，HMAC-SHA1）与 `IAliyunDnsClient` / `AliyunDnsClient`，调用同一套阿里云 DNS `2015-01-09` API（`DescribeDomainRecords` / `UpdateDomainRecord` / `AddDomainRecord`），签名算法已用阿里云官方示例向量验证。
+- 阿里云官方提供 .NET SDK：`AlibabaCloud.SDK.Alidns20150109`（配合 `AlibabaCloud.OpenApiClient`）；本项目为避免引入额外依赖、保持单文件发布轻量，在 `LanShareSharp.Core` 中直接实现阿里云公开的 RPC 签名协议（`AliyunRpcSigner`，HMAC-SHA1）与 `IAliyunDnsClient` / `AliyunDnsClient`，调用同一套阿里云 DNS `2015-01-09` API（`DescribeDomainRecords` / `UpdateDomainRecord` / `AddDomainRecord` / `UpdateDomainRecordRemark`），签名算法已用阿里云官方示例向量验证。
 - 外网模式依次从 `4.ipw.cn`、`api.ipify.org`、`ifconfig.me/ip`、`icanhazip.com`、`myip.ipip.net` 获取公网 IP，任一成功即返回；内网模式完全不访问这些公网回显服务。
 - 内网模式会在本机可用的局域网 IPv4 中选择一个（界面默认选第一个，可手动切换并重新检测）；解析为内网 IP 后，只有与服务器处于可互通内网网段的设备才能访问该域名。
 - AccessKey Secret 通过 Windows DPAPI（当前用户）加密后以 Base64 存于 `ui-settings.json`，不会写入日志；换 Windows 用户或换机器需要重新输入。
@@ -170,7 +170,7 @@ dotnet run --project src/LanShareSharp.Test -c Release
 | `web-assets` | 内嵌 HTML/CSS/JS/SVG 资源完整性（含页内查看器节点与接口引用） |
 | `web-api` | 通过 `IShareHostFactory` 抽象在回环地址启动真实 Kestrel：浏览、上传（重命名/覆盖/中文名/空文件/非法名/中断清理/6 路并发）、下载、Range、预览安全、文件夹与多选流式 ZIP、新建/删除、只读共享、路径穿越防护、端口释放后重启 |
 | `desktop-services` | 开机启动命令行生成、临时注册表子键 Run 项读写、托盘/阿里云偏好（含外网/内网模式与内网 IP）存取、DPAPI 加解密、`IShareConfigStore` / `IShareHostFactory` / `IShareHost` 接口抽象 |
-| `aliyun-dns` | 阿里云 RPC 签名（官方示例向量）、客户端请求/分页/错误映射、公网 IP 回退、A 记录新建/更新/跳过与跳过 API 调用；内网模式下使用指定/自动检测的内网 IP 且不请求公网 IP 服务（全部离线 mock，不访问真实阿里云） |
+| `aliyun-dns` | 阿里云 RPC 签名（官方示例向量）、客户端请求/分页/错误映射、公网 IP 回退、A 记录新建/更新/跳过与跳过 API 调用、新建记录自动写入备注 `From LanShareSharp`（更新不改备注、备注失败不影响创建）；内网模式下使用指定/自动检测的内网 IP 且不请求公网 IP 服务（全部离线 mock，不访问真实阿里云） |
 | `ui-smoke` | WPF 离屏渲染：标题栏三个窗口按钮与图标样式、`WindowChrome` 配置、四标签页、偏好设置页与独立“DDNS 同步”页（含内外网切换与内网 IP 列表）、1240×800 布局；截图输出到测试 `bin` 目录 |
 
 ## 发布与 GitHub Actions

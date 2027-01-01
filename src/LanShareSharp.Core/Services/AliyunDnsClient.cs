@@ -87,7 +87,8 @@ public sealed record AliyunDnsRecord(
     string Value,
     string? Line,
     long Ttl,
-    string? DomainName);
+    string? DomainName,
+    string? Remark = null);
 
 public enum AliyunDnsSyncAction
 {
@@ -115,6 +116,9 @@ public interface IAliyunDnsClient
     Task<AliyunDnsRecord> AddDomainRecordAsync(string domainName, string rr, string value, long ttl = 600, CancellationToken cancellationToken = default);
 
     Task<AliyunDnsRecord> UpdateDomainRecordAsync(string recordId, string rr, string type, string value, long ttl = 600, CancellationToken cancellationToken = default);
+
+    /// <summary>更新解析记录备注（UpdateDomainRecordRemark）。</summary>
+    Task UpdateDomainRecordRemarkAsync(string recordId, string remark, CancellationToken cancellationToken = default);
 }
 
 public sealed class AliyunDnsException : Exception
@@ -247,7 +251,8 @@ public sealed class AliyunDnsClient : IAliyunDnsClient, IDisposable
                         GetString(item, "Value") ?? string.Empty,
                         GetString(item, "Line"),
                         GetInt64(item, "TTL") ?? 600,
-                        GetString(item, "DomainName")));
+                        GetString(item, "DomainName"),
+                        GetString(item, "Remark")));
                 }
             }
 
@@ -287,6 +292,17 @@ public sealed class AliyunDnsClient : IAliyunDnsClient, IDisposable
         using var doc = await CallAsync("UpdateDomainRecord", parameters, cancellationToken).ConfigureAwait(false);
         var returnedId = GetString(doc.RootElement, "RecordId") ?? recordId;
         return new AliyunDnsRecord(returnedId, rr, type, value, null, ttl, null);
+    }
+
+    public async Task UpdateDomainRecordRemarkAsync(string recordId, string remark, CancellationToken cancellationToken = default)
+    {
+        var parameters = new Dictionary<string, string>
+        {
+            ["RecordId"] = recordId,
+            ["Remark"] = remark
+        };
+
+        using var doc = await CallAsync("UpdateDomainRecordRemark", parameters, cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<JsonDocument> CallAsync(string action, IDictionary<string, string> parameters, CancellationToken cancellationToken)

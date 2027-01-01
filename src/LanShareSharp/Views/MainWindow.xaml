@@ -980,7 +980,7 @@
                                                    Margin="0,10,0,0" />
                                         <TextBlock Style="{StaticResource FieldHint}"
                                                    Margin="0,8,0,0"
-                                                   Text="• 自动同步仅在应用运行时生效；目标 IP 未变化时跳过阿里云 API 调用，“立即同步 IP”会强制核对并修正解析记录。&#x0a;• AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 ui-settings.json，仅当前 Windows 用户可解密。&#x0a;• 内网解析仅在局域网内有效（需要设备与本机在同一网段）；外网解析需要真实公网 IP 才能配合端口转发访问。本工具暂无登录鉴权，建议配合 VPN 或带认证的反向代理使用。" />
+                                                   Text="• 新建 A 记录时会自动写入备注 From LanShareSharp；已有记录及其备注不会被修改。&#x0a;• 自动同步仅在应用运行时生效；目标 IP 未变化时跳过阿里云 API 调用，“立即同步 IP”会强制核对并修正解析记录。&#x0a;• AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 ui-settings.json，仅当前 Windows 用户可解密。&#x0a;• 内网解析仅在局域网内有效（需要设备与本机在同一网段）；外网解析需要真实公网 IP 才能配合端口转发访问。本工具暂无登录鉴权，建议配合 VPN 或带认证的反向代理使用。" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>
