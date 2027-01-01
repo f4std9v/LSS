@@ -1,8 +1,8 @@
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using LanShareSharp.Services;
 
 namespace LanShareSharp.Views;
 
@@ -18,10 +18,7 @@ public partial class TitleBar : UserControl
     {
         InitializeComponent();
 
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        VersionText.Text = version != null
-            ? $"v{version.Major}.{version.Minor}.{version.Build}"
-            : "v1.0.0";
+        VersionText.Text = $"v{AppVersion.Current}";
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;

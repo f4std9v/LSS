@@ -6,7 +6,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>LanShareSharp.Core</AssemblyName>
     <RootNamespace>LanShareSharp</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>1.1</Version>
     <Description>LanShareSharp 跨平台核心：配置、共享宿主、Kestrel Web 服务与内嵌网页资源</Description>
   </PropertyGroup>
 

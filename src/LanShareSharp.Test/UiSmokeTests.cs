@@ -66,6 +66,7 @@ internal static class UiSmokeTests
             $"{minBtn?.ActualWidth:0.#}x{minBtn?.ActualHeight:0.#}");
         TestRunner.Check("右侧按钮面板总宽度 138", Math.Abs(titleBar.ButtonsPanel.ActualWidth - 138) < 0.8, titleBar.ButtonsPanel.ActualWidth.ToString("0.#"));
         var maxBounds = maxIcon?.Data?.Bounds;
+        TestRunner.Check("标题栏版本号显示为 v1.1", titleBar.FindName("VersionText") is TextBlock versionText && versionText.Text == "v1.1", (titleBar.FindName("VersionText") as TextBlock)?.Text);
         TestRunner.Check("默认最大化图标为 11×11 方框 Path",
             maxBounds != null && Math.Abs(maxBounds.Value.Width - 11) < 0.01 && Math.Abs(maxBounds.Value.Height - 11) < 0.01,
             maxIcon?.Data?.ToString());

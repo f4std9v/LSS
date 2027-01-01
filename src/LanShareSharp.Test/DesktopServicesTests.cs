@@ -16,6 +16,7 @@ internal static class DesktopServicesTests
         var before = TestRunner.Failures;
 
         TestRunner.Safe("startup-command", StartupCommand);
+        TestRunner.Safe("app-version", AppVersionFormatting);
         TestRunner.Safe("registry-run-key", RegistryRunKey);
         TestRunner.Safe("ui-settings-store", UiSettingsStoreRoundtrip);
         TestRunner.Safe("dpapi-secret", DpapiSecret);
@@ -40,6 +41,18 @@ internal static class DesktopServicesTests
 
         var fallback = StartupService.BuildStartupCommand(null, null);
         TestRunner.Check("缺少路径时回退到 LanShareSharp.exe", fallback.Contains("LanShareSharp.exe") && fallback.EndsWith(StartupService.MinimizedArgument), fallback);
+    }
+
+    private static void AppVersionFormatting()
+    {
+        TestRunner.Check("当前应用版本为 1.1", AppVersion.Current == "1.1", AppVersion.Current);
+        TestRunner.Check("版本号省略末尾 .0",
+            AppVersion.Format(new Version(1, 1, 0, 0)) == "1.1"
+            && AppVersion.Format(new Version(1, 0, 0, 0)) == "1.0"
+            && AppVersion.Format(new Version(1, 1, 2, 0)) == "1.1.2"
+            && AppVersion.Format(new Version(1, 1, 0, 5)) == "1.1.0.5"
+            && AppVersion.Format(null) == "1.0",
+            AppVersion.Format(new Version(1, 1, 0, 0)));
     }
 
     private static void RegistryRunKey()

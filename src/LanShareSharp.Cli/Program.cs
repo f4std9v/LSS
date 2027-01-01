@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Text;
 using LanShareSharp.Models;
@@ -211,11 +210,7 @@ internal static class Program
         return errors;
     }
 
-    private static string GetVersion()
-    {
-        var version = Assembly.GetExecutingAssembly().GetName().Version;
-        return version != null ? $"{version.Major}.{version.Minor}.{version.Build}" : "1.0.0";
-    }
+    private static string GetVersion() => AppVersion.Current;
 
     private static void PrintHelp()
     {

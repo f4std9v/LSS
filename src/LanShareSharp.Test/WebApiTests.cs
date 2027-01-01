@@ -114,8 +114,8 @@ internal static class WebApiTests
     private static async Task InfoAndAssetsAsync(HttpClient api, HttpClient roApi)
     {
         var (status, body) = await GetTextAsync(api, "/api/info");
-        TestRunner.Check("GET /api/info 返回可写共享信息",
-            status == HttpStatusCode.OK && JsonString(body, "name") == "测试共享" && JsonBool(body, "allowWrite") == true, body);
+        TestRunner.Check("GET /api/info 返回可写共享信息与当前版本",
+            status == HttpStatusCode.OK && JsonString(body, "name") == "测试共享" && JsonBool(body, "allowWrite") == true && JsonString(body, "version") == AppVersion.Current, body);
 
         var (roStatus, roBody) = await GetTextAsync(roApi, "/api/info");
         TestRunner.Check("只读共享 /api/info allowWrite=false",

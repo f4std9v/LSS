@@ -39,7 +39,7 @@ public static class WebApi
         {
             name = share.Name,
             allowWrite = share.AllowWrite,
-            version = "1.0.0"
+            version = AppVersion.Current
         }));
 
         app.MapGet("/api/list", (HttpContext http) => ExecuteAsync(http, api.ListAsync(http)));
