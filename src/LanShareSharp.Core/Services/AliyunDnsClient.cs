@@ -1,5 +1,7 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -18,10 +20,30 @@ public sealed class AliyunDnsSettings
     /// <summary>主机记录，例如 www、download、@。</summary>
     public string RecordPrefix { get; set; } = "www";
 
+    /// <summary>true 时把域名解析为本机内网 IP（仅局域网访问）；false 时解析为公网 IP（默认，保持现状）。</summary>
+    public bool UseLanIp { get; set; }
+
+    /// <summary>内网模式下使用的局域网 IPv4；留空时自动取第一个可用的内网地址。</summary>
+    public string LanIp { get; set; } = string.Empty;
+
     public string NormalizedPrefix()
     {
         var rr = (RecordPrefix ?? string.Empty).Trim();
         return rr.Length == 0 ? "@" : rr;
+    }
+
+    /// <summary>校验并规范化可用于内网解析的 IPv4；拒绝回环、0.0.0.0/8、APIPA、组播与广播地址。</summary>
+    public static string? NormalizeLanIp(string? ip)
+    {
+        if (string.IsNullOrWhiteSpace(ip)) return null;
+        if (!IPAddress.TryParse(ip.Trim(), out var address) || address.AddressFamily != AddressFamily.InterNetwork) return null;
+
+        var bytes = address.GetAddressBytes();
+        if (bytes[0] == 0 || bytes[0] == 127 || bytes[0] >= 224) return null;
+        if (bytes[0] == 169 && bytes[1] == 254) return null; // APIPA 自动私有地址
+        if (bytes[0] == 255 && bytes[1] == 255 && bytes[2] == 255 && bytes[3] == 255) return null;
+
+        return address.ToString();
     }
 
     public string RecordFqdn
@@ -50,6 +72,9 @@ public sealed class AliyunDnsSettings
         var rr = NormalizedPrefix();
         if (rr.Any(char.IsWhiteSpace) || rr.Contains('/') || rr.Contains('\\'))
             return "主机记录格式不正确，例如 www、@ 或 download";
+
+        if (UseLanIp && !string.IsNullOrWhiteSpace(LanIp) && NormalizeLanIp(LanIp) == null)
+            return "内网 IP 格式不正确，请重新选择或留空自动检测";
 
         return null;
     }

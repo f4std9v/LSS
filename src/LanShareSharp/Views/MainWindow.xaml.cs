@@ -98,6 +98,8 @@ public partial class MainWindow : Window
             SaveAliyunSettingsFromUi();
             RestartAliyunAutoSync(immediate: true);
         };
+
+        UpdateAliyunTargetText();
     }
 
     /// <summary>
@@ -260,6 +262,9 @@ public partial class MainWindow : Window
             AliyunDomainBox.Text = _uiSettings.AliyunDomain ?? string.Empty;
             AliyunRecordPrefixBox.Text = string.IsNullOrWhiteSpace(_uiSettings.AliyunRecordPrefix) ? "www" : _uiSettings.AliyunRecordPrefix;
             AliyunAutoSyncCheckBox.IsChecked = _uiSettings.AliyunAutoSync;
+            AliyunUseLanIpCheckBox.IsChecked = _uiSettings.AliyunUseLanIp;
+            RefreshLanIpList(string.IsNullOrWhiteSpace(_uiSettings.AliyunLanIp) ? null : _uiSettings.AliyunLanIp);
+            UpdateAliyunLanIpVisibility();
             AliyunRecordsList.ItemsSource = null;
             AliyunRecordListHint.Visibility = Visibility.Collapsed;
             AliyunRecordsList.Visibility = Visibility.Collapsed;
@@ -391,9 +396,152 @@ public partial class MainWindow : Window
 
     // ---------- 阿里云域名解析同步（DDNS） ----------
 
-    private void AliyunText_Changed(object sender, TextChangedEventArgs e) => ScheduleAliyunSave();
+    private void AliyunText_Changed(object sender, TextChangedEventArgs e)
+    {
+        UpdateAliyunTargetText();
+        ScheduleAliyunSave();
+    }
 
     private void AliyunPassword_Changed(object sender, RoutedEventArgs e) => ScheduleAliyunSave();
+
+    private void AliyunUseLanIp_Changed(object sender, RoutedEventArgs e)
+    {
+        UpdateAliyunLanIpVisibility();
+        UpdateAliyunTargetText();
+        if (_loadingPreferences || !_autoStart) return;
+
+        // 切换外网/内网后清空上次同步记录，让自动同步重新写入一次
+        _uiSettings.AliyunLastSyncedIp = string.Empty;
+        _uiSettings.AliyunLastSyncedAtUtc = string.Empty;
+        SaveAliyunSettingsFromUi();
+        RestartAliyunAutoSync(immediate: true);
+
+        if (_aliyunBusy) return;
+
+        var settings = GetAliyunSettingsFromUi();
+        var error = settings.Validate();
+        if (error != null)
+        {
+            SetAliyunStatus("已切换解析地址类型，但配置不完整：" + error, true);
+            return;
+        }
+
+        if (settings.UseLanIp)
+        {
+            var hasLanIp = !string.IsNullOrEmpty(settings.LanIp);
+            SetAliyunStatus(hasLanIp
+                ? $"已切换为内网解析：{settings.LanIp}（仅同一局域网可访问）。点击“立即同步 IP”写入阿里云。"
+                : "已切换为内网解析，但未检测到可用的内网 IPv4 地址，请检查网络后点击“重新检测”。", !hasLanIp);
+        }
+        else
+        {
+            SetAliyunStatus("已切换为外网解析：自动获取当前公网 IP（保持现状）。点击“立即同步 IP”写入阿里云。", false);
+        }
+    }
+
+    private void AliyunLanIpList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        UpdateAliyunTargetText();
+        if (_loadingPreferences || !_autoStart) return;
+
+        _uiSettings.AliyunLanIp = AliyunLanIpList.SelectedItem as string ?? string.Empty;
+        _uiSettings.AliyunLastSyncedIp = string.Empty;
+        _uiSettings.AliyunLastSyncedAtUtc = string.Empty;
+        ScheduleAliyunSave();
+
+        if (AliyunUseLanIpCheckBox.IsChecked == true && !_aliyunBusy)
+        {
+            var ip = _uiSettings.AliyunLanIp;
+            SetAliyunStatus(ip.Length > 0
+                ? $"已选择内网 IP：{ip}。点击“立即同步 IP”写入阿里云。"
+                : "未选择内网 IP，请检查网络后点击“重新检测”。", ip.Length == 0);
+        }
+    }
+
+    private void AliyunRefreshLanIpButton_Click(object sender, RoutedEventArgs e)
+    {
+        var previous = AliyunLanIpList.SelectedItem as string
+            ?? (string.IsNullOrWhiteSpace(_uiSettings.AliyunLanIp) ? null : _uiSettings.AliyunLanIp);
+        RefreshLanIpList(previous);
+
+        var selected = AliyunLanIpList.SelectedItem as string;
+        if (_autoStart && !_loadingPreferences)
+        {
+            var changed = !string.Equals(_uiSettings.AliyunLanIp, selected ?? string.Empty, StringComparison.Ordinal);
+            _uiSettings.AliyunLanIp = selected ?? string.Empty;
+            if (changed)
+            {
+                _uiSettings.AliyunLastSyncedIp = string.Empty;
+                _uiSettings.AliyunLastSyncedAtUtc = string.Empty;
+            }
+            ScheduleAliyunSave();
+        }
+
+        if (AliyunUseLanIpCheckBox.IsChecked == true && !_aliyunBusy)
+        {
+            SetAliyunStatus(selected != null
+                ? $"已重新检测本机内网 IP：{selected}"
+                : "未检测到可用的内网 IPv4 地址，请检查网络连接。", selected == null);
+        }
+    }
+
+    private void RefreshLanIpList(string? preferredIp)
+    {
+        var previousLoading = _loadingPreferences;
+        _loadingPreferences = true;
+        try
+        {
+            var addresses = NetworkHelper.GetLanAddresses();
+            AliyunLanIpList.ItemsSource = null;
+            AliyunLanIpList.ItemsSource = addresses;
+
+            string? selected = null;
+            if (!string.IsNullOrWhiteSpace(preferredIp) && addresses.Contains(preferredIp))
+                selected = preferredIp;
+            else if (addresses.Count > 0)
+                selected = addresses[0];
+
+            AliyunLanIpList.SelectedItem = selected;
+            AliyunLanIpList.Visibility = addresses.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+            AliyunLanIpHint.Text = addresses.Count > 0
+                ? $"检测到 {addresses.Count} 个内网 IPv4，点击选择用于解析的地址："
+                : "未检测到可用的内网 IPv4 地址，请检查网络连接后点击“重新检测”。";
+        }
+        finally
+        {
+            _loadingPreferences = previousLoading;
+        }
+
+        UpdateAliyunTargetText();
+    }
+
+    private void UpdateAliyunLanIpVisibility()
+    {
+        AliyunLanIpPanel.Visibility = AliyunUseLanIpCheckBox.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void UpdateAliyunTargetText()
+    {
+        if (AliyunTargetText == null || AliyunDomainBox == null || AliyunRecordPrefixBox == null) return;
+
+        var rr = NormalizeAliyunPrefix(AliyunRecordPrefixBox.Text);
+        var domain = AliyunDomainBox.Text.Trim();
+        var fqdn = domain.Length == 0
+            ? (rr == "@" ? "你的域名" : $"{rr}.你的域名")
+            : (rr == "@" ? domain : $"{rr}.{domain}");
+
+        if (AliyunUseLanIpCheckBox.IsChecked == true)
+        {
+            var ip = AliyunLanIpList.SelectedItem as string;
+            AliyunTargetText.Text = ip == null
+                ? $"当前解析目标：内网 IP（未检测到可用地址） → {fqdn}"
+                : $"当前解析目标：内网 {ip} → {fqdn}（仅同一局域网可访问）";
+        }
+        else
+        {
+            AliyunTargetText.Text = $"当前解析目标：外网 IP（自动获取公网 IPv4） → {fqdn}（保持现状）";
+        }
+    }
 
     private void ScheduleAliyunSave()
     {
@@ -415,7 +563,7 @@ public partial class MainWindow : Window
             var error = GetAliyunSettingsFromUi().Validate();
             SetAliyunStatus(error != null
                 ? "已开启自动同步，但配置不完整：" + error
-                : "已开启自动同步，将在几秒后检查公网 IP 并同步到阿里云。", error != null);
+                : "已开启自动同步，将在几秒后检查目标 IP 并同步到阿里云。", error != null);
         }
         else if (!_aliyunBusy)
         {
@@ -434,7 +582,9 @@ public partial class MainWindow : Window
         AccessKeyId = AliyunAccessKeyIdBox.Text.Trim(),
         AccessKeySecret = AliyunAccessKeySecretBox.Password,
         DomainName = AliyunDomainBox.Text.Trim(),
-        RecordPrefix = NormalizeAliyunPrefix(AliyunRecordPrefixBox.Text)
+        RecordPrefix = NormalizeAliyunPrefix(AliyunRecordPrefixBox.Text),
+        UseLanIp = AliyunUseLanIpCheckBox.IsChecked == true,
+        LanIp = AliyunLanIpList.SelectedItem as string ?? string.Empty
     };
 
     private void SaveAliyunSettingsFromUi()
@@ -457,6 +607,8 @@ public partial class MainWindow : Window
 
         _uiSettings.AliyunDomain = AliyunDomainBox.Text.Trim();
         _uiSettings.AliyunRecordPrefix = NormalizeAliyunPrefix(AliyunRecordPrefixBox.Text);
+        _uiSettings.AliyunUseLanIp = AliyunUseLanIpCheckBox.IsChecked == true;
+        _uiSettings.AliyunLanIp = AliyunLanIpList.SelectedItem as string ?? string.Empty;
         _uiSettings.AliyunAutoSync = AliyunAutoSyncCheckBox.IsChecked == true;
 
         try
@@ -594,7 +746,7 @@ public partial class MainWindow : Window
                 break;
             default:
                 message = result.Skipped
-                    ? $"{prefix}公网 IP 未变化（{result.Ip}），跳过更新"
+                    ? $"{prefix}目标 IP 未变化（{result.Ip}），跳过更新"
                     : $"{prefix}解析已是最新：{result.RecordFqdn} → {result.Ip}";
                 break;
         }

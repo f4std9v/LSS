@@ -88,6 +88,8 @@ internal static class DesktopServicesTests
                 AliyunAccessKeySecretProtected = SecretProtector.Protect("test-secret-value"),
                 AliyunDomain = "doer.ltd",
                 AliyunRecordPrefix = "download",
+                AliyunUseLanIp = true,
+                AliyunLanIp = "192.168.1.50",
                 AliyunAutoSync = true,
                 AliyunLastSyncedIp = "203.0.113.8",
                 AliyunLastSyncedAtUtc = "2027-01-01T12:00:00+08:00"
@@ -98,6 +100,8 @@ internal static class DesktopServicesTests
                 reloaded.AliyunAccessKeyId == "LTAI-test-id"
                 && reloaded.AliyunDomain == "doer.ltd"
                 && reloaded.AliyunRecordPrefix == "download"
+                && reloaded.AliyunUseLanIp
+                && reloaded.AliyunLanIp == "192.168.1.50"
                 && reloaded.AliyunAutoSync
                 && reloaded.AliyunLastSyncedIp == "203.0.113.8"
                 && reloaded.AliyunLastSyncedAtUtc == "2027-01-01T12:00:00+08:00"

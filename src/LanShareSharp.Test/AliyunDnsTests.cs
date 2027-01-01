@@ -23,6 +23,7 @@ internal static class AliyunDnsTests
         TestRunner.Safe("public-ip-all-fail", PublicIpAllFail);
         TestRunner.Safe("sync-create-update-unchanged", SyncCreateUpdateUnchanged);
         TestRunner.Safe("sync-skip-when-ip-unchanged", SyncSkipWhenIpUnchanged);
+        TestRunner.Safe("sync-lan-mode", SyncLanMode);
 
         return TestRunner.Failures == before;
     }
@@ -54,6 +55,31 @@ internal static class AliyunDnsTests
         settings.DomainName = "doer.ltd";
         settings.RecordPrefix = "www bad";
         TestRunner.Check("主机记录含空格报错", settings.Validate()?.Contains("主机记录格式不正确") == true, settings.Validate());
+        settings.RecordPrefix = "www";
+
+        // 解析地址类型：默认外网；内网模式可指定合法内网 IP 或留空自动检测
+        TestRunner.Check("默认使用外网解析", !settings.UseLanIp);
+        settings.UseLanIp = true;
+        settings.LanIp = "192.168.1.50";
+        TestRunner.Check("内网模式指定合法内网 IP 通过校验", settings.Validate() == null, settings.Validate());
+        settings.LanIp = "300.1.1.1";
+        TestRunner.Check("内网模式非法内网 IP 报错", settings.Validate()?.Contains("内网 IP 格式不正确") == true, settings.Validate());
+        settings.LanIp = "";
+        TestRunner.Check("内网模式留空允许自动检测", settings.Validate() == null, settings.Validate());
+        settings.UseLanIp = false;
+        settings.LanIp = "not-an-ip";
+        TestRunner.Check("外网模式忽略内网 IP 字段", settings.Validate() == null, settings.Validate());
+
+        TestRunner.Check("内网 IP 规范化与过滤",
+            AliyunDnsSettings.NormalizeLanIp(" 192.168.1.2 ") == "192.168.1.2"
+            && AliyunDnsSettings.NormalizeLanIp("10.0.0.5") == "10.0.0.5"
+            && AliyunDnsSettings.NormalizeLanIp("172.16.8.9") == "172.16.8.9"
+            && AliyunDnsSettings.NormalizeLanIp("127.0.0.1") == null
+            && AliyunDnsSettings.NormalizeLanIp("169.254.10.20") == null
+            && AliyunDnsSettings.NormalizeLanIp("224.0.0.1") == null
+            && AliyunDnsSettings.NormalizeLanIp("::1") == null
+            && AliyunDnsSettings.NormalizeLanIp("not-an-ip") == null
+            && AliyunDnsSettings.NormalizeLanIp("") == null);
     }
 
     private static void RpcSignature()
@@ -336,6 +362,88 @@ internal static class AliyunDnsTests
             $"action={second.Action} describe={ctx.Client.DescribeCalls} update={ctx.Client.UpdateCalls}");
     }
 
+    private static void SyncLanMode()
+    {
+        // 1) 内网模式：使用指定内网 IP 更新记录，不调用公网 IP 服务
+        {
+            using var ctx = new SyncContext("203.0.113.8");
+            ctx.Client.Records.Add(new AliyunDnsRecord("111", "www", "A", "1.1.1.1", "default", 600, "doer.ltd"));
+            var settings = ctx.Settings("www", "");
+            settings.UseLanIp = true;
+            settings.LanIp = "192.168.1.50";
+            var result = ctx.Service.SyncAsync(settings, knownIp: "203.0.113.8", force: true).GetAwaiter().GetResult();
+            TestRunner.Check("内网模式把 A 记录更新为所选内网 IP",
+                result.Action == AliyunDnsSyncAction.Updated && result.Ip == "192.168.1.50"
+                && ctx.Client.UpdateCalls == 1 && ctx.Client.LastUpdatedValue == "192.168.1.50",
+                $"{result.Action} ip={result.Ip} updated={ctx.Client.LastUpdatedValue}");
+            TestRunner.Check("内网模式不请求公网 IP 服务", ctx.HttpHandler.Requests.Count == 0, ctx.HttpHandler.Requests.Count.ToString());
+        }
+
+        // 2) 内网模式留空：自动选择第一个合法内网地址（跳过 APIPA）
+        {
+            using var ctx = new SyncContext("203.0.113.8", new[] { "169.254.10.20", "192.168.50.10" });
+            var settings = ctx.Settings("download", "");
+            settings.UseLanIp = true;
+            settings.LanIp = "";
+            var result = ctx.Service.SyncAsync(settings, force: true).GetAwaiter().GetResult();
+            TestRunner.Check("内网模式留空时自动检测可用内网 IP 并新建记录",
+                result.Action == AliyunDnsSyncAction.Created && result.Ip == "192.168.50.10"
+                && ctx.Client.AddCalls == 1 && ctx.Client.LastAddedValue == "192.168.50.10"
+                && ctx.HttpHandler.Requests.Count == 0,
+                $"action={result.Action} ip={result.Ip} added={ctx.Client.LastAddedValue} http={ctx.HttpHandler.Requests.Count}");
+        }
+
+        // 3) 内网模式但没有任何可用内网 IP -> 给出明确错误且不调用 API
+        {
+            using var ctx = new SyncContext("203.0.113.8", Array.Empty<string>());
+            var settings = ctx.Settings("www", "");
+            settings.UseLanIp = true;
+            settings.LanIp = "";
+            try
+            {
+                ctx.Service.SyncAsync(settings, force: true).GetAwaiter().GetResult();
+                TestRunner.Check("无可用内网 IP 时抛出错误", false, "未抛出异常");
+            }
+            catch (InvalidOperationException ex)
+            {
+                TestRunner.Check("无可用内网 IP 时给出明确中文错误",
+                    ex.Message.Contains("未检测到可用的内网 IPv4") && ctx.Client.DescribeCalls == 0 && ctx.HttpHandler.Requests.Count == 0,
+                    ex.Message);
+            }
+        }
+
+        // 4) 内网模式指定的 IP 非法 -> 在发请求前拒绝
+        {
+            using var ctx = new SyncContext("203.0.113.8");
+            var settings = ctx.Settings("www", "");
+            settings.UseLanIp = true;
+            settings.LanIp = "not-an-ip";
+            TestRunner.Check("内网模式非法 IP 校验失败", settings.Validate()?.Contains("内网 IP 格式不正确") == true, settings.Validate());
+            try
+            {
+                ctx.Service.SyncAsync(settings, force: true).GetAwaiter().GetResult();
+                TestRunner.Check("内网模式非法 IP 拒绝同步", false, "未抛出异常");
+            }
+            catch (InvalidOperationException ex)
+            {
+                TestRunner.Check("内网模式非法 IP 在发请求前抛错", ex.Message.Contains("内网 IP 格式不正确") && ctx.Client.DescribeCalls == 0 && ctx.HttpHandler.Requests.Count == 0, ex.Message);
+            }
+        }
+
+        // 5) 内网模式已知 IP 未变化时跳过 API
+        {
+            using var ctx = new SyncContext("203.0.113.8");
+            ctx.Client.Records.Add(new AliyunDnsRecord("111", "www", "A", "192.168.1.50", "default", 600, "doer.ltd"));
+            var settings = ctx.Settings("www", "");
+            settings.UseLanIp = true;
+            settings.LanIp = "192.168.1.50";
+            var result = ctx.Service.SyncAsync(settings, knownIp: "192.168.1.50", force: false).GetAwaiter().GetResult();
+            TestRunner.Check("内网 IP 未变化时跳过阿里云 API",
+                result.Action == AliyunDnsSyncAction.Unchanged && result.Skipped && ctx.Client.DescribeCalls == 0 && ctx.HttpHandler.Requests.Count == 0,
+                $"action={result.Action} skipped={result.Skipped} describe={ctx.Client.DescribeCalls} http={ctx.HttpHandler.Requests.Count}");
+        }
+    }
+
     // ---------- 测试辅助 ----------
 
     private sealed class SyncContext : IDisposable
@@ -347,12 +455,12 @@ internal static class AliyunDnsTests
         public FakeDnsClient Client { get; } = new();
         public AliyunDnsSyncService Service { get; }
 
-        public SyncContext(string publicIp)
+        public SyncContext(string publicIp, string[]? lanAddresses = null)
         {
             HttpHandler = new StubHandler(_ => StubHandler.Text(publicIp));
             _http = new HttpClient(HttpHandler);
             _publicIp = new PublicIpService(_http, new[] { "https://ip.test" });
-            Service = new AliyunDnsSyncService(_publicIp, Client);
+            Service = new AliyunDnsSyncService(_publicIp, Client, lanAddresses == null ? null : () => lanAddresses);
         }
 
         public AliyunDnsSettings Settings(string prefix, string _) => new()

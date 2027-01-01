@@ -15,6 +15,9 @@ public sealed class UiSettings
     public string AliyunAccessKeySecretProtected { get; set; } = string.Empty;
     public string AliyunDomain { get; set; } = string.Empty;
     public string AliyunRecordPrefix { get; set; } = "www";
+    /// <summary>true 时解析为本机内网 IP；false 时解析为公网 IP（默认）。</summary>
+    public bool AliyunUseLanIp { get; set; }
+    public string AliyunLanIp { get; set; } = string.Empty;
     public bool AliyunAutoSync { get; set; }
     public string AliyunLastSyncedIp { get; set; } = string.Empty;
     public string AliyunLastSyncedAtUtc { get; set; } = string.Empty;

@@ -646,7 +646,7 @@
                                            FontSize="18"
                                            FontWeight="Bold"
                                            Foreground="{StaticResource TextBrush}" />
-                                <TextBlock Text="开机启动、系统托盘与数据位置；这些选项只影响 Windows 管理端。"
+                                <TextBlock Text="开机启动、系统托盘与数据位置；阿里云 DDNS 已独立为“DDNS 同步”标签页。"
                                            Foreground="{StaticResource MutedBrush}"
                                            FontSize="12.5"
                                            Margin="0,5,0,0" />
@@ -736,7 +736,125 @@
                                     </StackPanel>
                                 </Border>
 
-                                <!-- 阿里云 DDNS：公网 IP 变化时自动更新云解析 A 记录 -->
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Border>
+                </TabItem>
+
+                <!-- 标签 4：DDNS 同步（阿里云域名解析） -->
+                <TabItem Header="DDNS 同步" Tag="&#xE774;">
+                    <TabItem.Resources>
+                        <Style x:Key="ChoiceListItemStyle" TargetType="ListBoxItem">
+                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                            <Setter Property="Padding" Value="8,5" />
+                            <Setter Property="Margin" Value="0,0,0,2" />
+                            <Setter Property="Background" Value="Transparent" />
+                            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+                            <Setter Property="Template">
+                                <Setter.Value>
+                                    <ControlTemplate TargetType="ListBoxItem">
+                                        <Border x:Name="Bd"
+                                                Background="{TemplateBinding Background}"
+                                                CornerRadius="6"
+                                                Padding="{TemplateBinding Padding}"
+                                                Cursor="Hand">
+                                            <ContentPresenter />
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#172535" />
+                                            </Trigger>
+                                            <Trigger Property="IsSelected" Value="True">
+                                                <Setter TargetName="Bd" Property="Background" Value="#1B334A" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </Setter.Value>
+                            </Setter>
+                        </Style>
+                    </TabItem.Resources>
+                    <Border Margin="0,10,0,0"
+                            Background="{StaticResource PanelBrush}"
+                            BorderBrush="{StaticResource LineBrush}"
+                            BorderThickness="1"
+                            CornerRadius="14">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="24,20,16,20">
+                            <StackPanel Margin="0,0,8,10">
+                                <TextBlock Text="阿里云 DDNS 同步"
+                                           FontSize="18"
+                                           FontWeight="Bold"
+                                           Foreground="{StaticResource TextBrush}" />
+                                <TextBlock Text="公网 IP 变化时自动更新阿里云云解析 DNS 的 A 记录；也可以选择解析为本机内网 IP，仅在同一局域网内访问。"
+                                           Foreground="{StaticResource MutedBrush}"
+                                           FontSize="12.5"
+                                           Margin="0,5,0,0" />
+
+                                <!-- 解析地址类型：外网 IP（默认，保持现状）/ 内网 IP -->
+                                <Border Background="{StaticResource CardBrush}"
+                                        BorderBrush="{StaticResource LineBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="10"
+                                        Padding="16,14"
+                                        Margin="0,16,0,0">
+                                    <StackPanel>
+                                        <TextBlock Text="解析地址类型" Style="{StaticResource HelpHeading}" />
+                                        <CheckBox x:Name="AliyunUseLanIpCheckBox"
+                                                  Style="{StaticResource SwitchCheckBox}"
+                                                  Content="解析为内网 IP（仅局域网内访问）"
+                                                  Checked="AliyunUseLanIp_Changed"
+                                                  Unchecked="AliyunUseLanIp_Changed" />
+                                        <TextBlock Style="{StaticResource FieldHint}"
+                                                   Margin="48,6,0,0"
+                                                   Text="不勾选：解析为当前公网 IP（外网访问，保持现状）。勾选：解析为本机内网 IP，仅同一局域网设备可访问，不会请求公网 IP 服务。" />
+                                        <TextBlock x:Name="AliyunTargetText"
+                                                   Foreground="{StaticResource AccentBrush}"
+                                                   FontSize="12.5"
+                                                   FontWeight="SemiBold"
+                                                   TextWrapping="Wrap"
+                                                   Margin="0,12,0,0" />
+
+                                        <StackPanel x:Name="AliyunLanIpPanel" Margin="0,12,0,0" Visibility="Collapsed">
+                                            <Grid>
+                                                <TextBlock Text="选择本机内网 IP"
+                                                           Foreground="{StaticResource MutedBrush}"
+                                                           FontSize="12"
+                                                           FontWeight="SemiBold"
+                                                           VerticalAlignment="Center" />
+                                                <Button x:Name="AliyunRefreshLanIpButton"
+                                                        Content="重新检测"
+                                                        Style="{StaticResource SmallButton}"
+                                                        Click="AliyunRefreshLanIpButton_Click"
+                                                        HorizontalAlignment="Right"
+                                                        Padding="10,4" />
+                                            </Grid>
+                                            <TextBlock x:Name="AliyunLanIpHint"
+                                                       Style="{StaticResource FieldHint}"
+                                                       Margin="0,6,0,6" />
+                                            <ListBox x:Name="AliyunLanIpList"
+                                                     MaxHeight="128"
+                                                     Background="#0D151F"
+                                                     BorderBrush="{StaticResource LineBrush}"
+                                                     BorderThickness="1"
+                                                     Padding="4"
+                                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                     ItemContainerStyle="{StaticResource ChoiceListItemStyle}"
+                                                     SelectionChanged="AliyunLanIpList_SelectionChanged">
+                                                <ListBox.ItemTemplate>
+                                                    <DataTemplate>
+                                                        <TextBlock Text="{Binding}"
+                                                                   Foreground="{StaticResource TextBrush}"
+                                                                   FontSize="12.5"
+                                                                   FontFamily="Consolas, Segoe UI" />
+                                                    </DataTemplate>
+                                                </ListBox.ItemTemplate>
+                                            </ListBox>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+
+                                <!-- 阿里云账号与解析记录 -->
                                 <Border Background="{StaticResource CardBrush}"
                                         BorderBrush="{StaticResource LineBrush}"
                                         BorderThickness="1"
@@ -744,9 +862,9 @@
                                         Padding="16,14"
                                         Margin="0,12,0,0">
                                     <StackPanel>
-                                        <TextBlock Text="阿里云域名解析同步（DDNS）" Style="{StaticResource HelpHeading}" />
+                                        <TextBlock Text="阿里云账号与解析记录" Style="{StaticResource HelpHeading}" />
                                         <TextBlock Style="{StaticResource HelpText}"
-                                                   Text="定时获取本机公网 IP，并自动更新阿里云云解析 DNS 的 A 记录；适合公网 IP 变化后仍通过固定域名访问。建议使用仅授予 AliyunDNSFullAccess 权限的 RAM 子账号 AccessKey，不要使用主账号 Key。" />
+                                                   Text="在阿里云 RAM 控制台新建子账号，授予 AliyunDNSFullAccess 权限后创建 AccessKey；不要使用主账号 Key。" />
 
                                         <Grid Margin="0,12,0,0">
                                             <Grid.ColumnDefinitions>
@@ -810,7 +928,7 @@
 
                                         <CheckBox x:Name="AliyunAutoSyncCheckBox"
                                                   Style="{StaticResource SwitchCheckBox}"
-                                                  Content="自动同步公网 IP 到阿里云（每 5 分钟检查一次）"
+                                                  Content="自动同步 IP 到阿里云（每 5 分钟检查一次）"
                                                   Checked="AliyunAutoSync_Changed"
                                                   Unchecked="AliyunAutoSync_Changed"
                                                   Margin="0,2,0,0" />
@@ -829,37 +947,8 @@
                                                  BorderThickness="1"
                                                  Padding="4"
                                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                                 ItemContainerStyle="{StaticResource ChoiceListItemStyle}"
                                                  SelectionChanged="AliyunRecordsList_SelectionChanged">
-                                            <ListBox.ItemContainerStyle>
-                                                <Style TargetType="ListBoxItem">
-                                                    <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                                    <Setter Property="Padding" Value="8,5" />
-                                                    <Setter Property="Margin" Value="0,0,0,2" />
-                                                    <Setter Property="Background" Value="Transparent" />
-                                                    <Setter Property="FocusVisualStyle" Value="{x:Null}" />
-                                                    <Setter Property="Template">
-                                                        <Setter.Value>
-                                                            <ControlTemplate TargetType="ListBoxItem">
-                                                                <Border x:Name="Bd"
-                                                                        Background="{TemplateBinding Background}"
-                                                                        CornerRadius="6"
-                                                                        Padding="{TemplateBinding Padding}"
-                                                                        Cursor="Hand">
-                                                                    <ContentPresenter />
-                                                                </Border>
-                                                                <ControlTemplate.Triggers>
-                                                                    <Trigger Property="IsMouseOver" Value="True">
-                                                                        <Setter TargetName="Bd" Property="Background" Value="#172535" />
-                                                                    </Trigger>
-                                                                    <Trigger Property="IsSelected" Value="True">
-                                                                        <Setter TargetName="Bd" Property="Background" Value="#1B334A" />
-                                                                    </Trigger>
-                                                                </ControlTemplate.Triggers>
-                                                            </ControlTemplate>
-                                                        </Setter.Value>
-                                                    </Setter>
-                                                </Style>
-                                            </ListBox.ItemContainerStyle>
                                             <ListBox.ItemTemplate>
                                                 <DataTemplate>
                                                     <Grid>
@@ -891,7 +980,7 @@
                                                    Margin="0,10,0,0" />
                                         <TextBlock Style="{StaticResource FieldHint}"
                                                    Margin="0,8,0,0"
-                                                   Text="• 自动同步仅在应用运行时生效；公网 IP 未变化时跳过阿里云 API 调用，“立即同步 IP”会强制核对并修正解析记录。&#x0a;• AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 ui-settings.json，仅当前 Windows 用户可解密。&#x0a;• 若使用 DDNS + 路由器端口转发，请确认宽带有真实公网 IP；本工具暂无登录鉴权，建议配合 VPN 或带认证的反向代理使用。" />
+                                                   Text="• 自动同步仅在应用运行时生效；目标 IP 未变化时跳过阿里云 API 调用，“立即同步 IP”会强制核对并修正解析记录。&#x0a;• AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 ui-settings.json，仅当前 Windows 用户可解密。&#x0a;• 内网解析仅在局域网内有效（需要设备与本机在同一网段）；外网解析需要真实公网 IP 才能配合端口转发访问。本工具暂无登录鉴权，建议配合 VPN 或带认证的反向代理使用。" />
                                     </StackPanel>
                                 </Border>
                             </StackPanel>

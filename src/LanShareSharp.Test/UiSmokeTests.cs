@@ -91,17 +91,18 @@ internal static class UiSmokeTests
             TestRunner.Check("主窗口最小尺寸合理", window.MinWidth >= 900 && window.MinHeight >= 600, $"{window.MinWidth}x{window.MinHeight}");
 
             var tabs = window.FindName("RightTabs") as TabControl;
-            TestRunner.Check("右侧标签页包含 共享设置 / 使用说明 / 偏好设置",
-                tabs != null && tabs.Items.Count == 3
+            TestRunner.Check("右侧标签页包含 共享设置 / 使用说明 / 偏好设置 / DDNS 同步",
+                tabs != null && tabs.Items.Count == 4
                 && ((TabItem)tabs.Items[0]).Header?.ToString() == "共享设置"
                 && ((TabItem)tabs.Items[1]).Header?.ToString() == "使用说明"
-                && ((TabItem)tabs.Items[2]).Header?.ToString() == "偏好设置");
+                && ((TabItem)tabs.Items[2]).Header?.ToString() == "偏好设置"
+                && ((TabItem)tabs.Items[3]).Header?.ToString() == "DDNS 同步");
             TestRunner.Check("偏好设置页包含开机启动与托盘开关",
                 window.FindName("StartWithWindowsCheckBox") is CheckBox
                 && window.FindName("MinimizeToTrayCheckBox") is CheckBox
                 && window.FindName("DataDirectoryText") is TextBlock
                 && window.FindName("ConfigFilePathText") is TextBlock);
-            TestRunner.Check("偏好设置页包含阿里云 DDNS 控件",
+            TestRunner.Check("DDNS 同步页包含阿里云与内外网切换控件",
                 window.FindName("AliyunAccessKeyIdBox") is TextBox
                 && window.FindName("AliyunAccessKeySecretBox") is PasswordBox
                 && window.FindName("AliyunDomainBox") is TextBox
@@ -110,8 +111,34 @@ internal static class UiSmokeTests
                 && window.FindName("AliyunSyncNowButton") is Button
                 && window.FindName("AliyunAutoSyncCheckBox") is CheckBox
                 && window.FindName("AliyunRecordsList") is ListBox
-                && window.FindName("AliyunStatusText") is TextBlock);
+                && window.FindName("AliyunStatusText") is TextBlock
+                && window.FindName("AliyunUseLanIpCheckBox") is CheckBox
+                && window.FindName("AliyunLanIpList") is ListBox
+                && window.FindName("AliyunRefreshLanIpButton") is Button
+                && window.FindName("AliyunTargetText") is TextBlock);
             TestRunner.Check("主窗口嵌入自定义标题栏", window.FindName("TitleBarControl") is TitleBar);
+
+            // 外网/内网切换联动：勾选后显示内网 IP 面板，目标预览切换为内网 IP；取消后恢复外网
+            if (window.FindName("AliyunUseLanIpCheckBox") is CheckBox lanToggle
+                && window.FindName("AliyunLanIpList") is ListBox lanList
+                && window.FindName("AliyunLanIpPanel") is FrameworkElement lanPanel
+                && window.FindName("AliyunTargetText") is TextBlock targetText)
+            {
+                lanList.ItemsSource = new[] { "192.168.1.50" };
+                lanList.SelectedIndex = 0;
+                lanToggle.IsChecked = true;
+                TestRunner.Check("勾选内网解析后显示内网 IP 面板并预览内网目标",
+                    lanPanel.Visibility == Visibility.Visible && targetText.Text.Contains("内网") && targetText.Text.Contains("192.168.1.50"),
+                    targetText.Text);
+                lanToggle.IsChecked = false;
+                TestRunner.Check("取消勾选后恢复外网解析目标",
+                    lanPanel.Visibility == Visibility.Collapsed && targetText.Text.Contains("外网") && targetText.Text.Contains("保持现状"),
+                    targetText.Text);
+            }
+            else
+            {
+                TestRunner.Check("内网解析切换控件存在", false);
+            }
 
             if (window.Content is FrameworkElement root)
             {
@@ -138,7 +165,16 @@ internal static class UiSmokeTests
                     TestRunner.Check("偏好设置页离屏渲染非空白", !IsBlank(prefsBitmap));
                     SavePng(prefsBitmap, "ui-smoke-preferences.png");
 
-                    // 滚动到底部，验证阿里云 DDNS 卡片也能正常渲染
+                    // 独立标签页：DDNS 同步（阿里云解析 + 内外网地址类型）
+                    tabs.SelectedIndex = 3;
+                    root.Measure(new Size(1240, 800));
+                    root.Arrange(new Rect(0, 0, 1240, 800));
+                    root.UpdateLayout();
+                    var ddnsBitmap = Render(root, 1240, 800);
+                    TestRunner.Check("DDNS 同步页离屏渲染非空白", !IsBlank(ddnsBitmap));
+                    SavePng(ddnsBitmap, "ui-smoke-ddns.png");
+                    TestRunner.Info($"截图: {Path.Combine(AppContext.BaseDirectory, "ui-smoke-ddns.png")}");
+
                     if (tabs.SelectedContent is DependencyObject selectedContent)
                     {
                         var scrollViewer = FindDescendant<ScrollViewer>(selectedContent);
@@ -146,13 +182,13 @@ internal static class UiSmokeTests
                         {
                             scrollViewer.ScrollToEnd();
                             root.UpdateLayout();
-                            var aliyunBitmap = Render(root, 1240, 800);
-                            TestRunner.Check("偏好设置页底部（阿里云 DDNS）离屏渲染非空白", !IsBlank(aliyunBitmap));
-                            SavePng(aliyunBitmap, "ui-smoke-preferences-aliyun.png");
+                            var bottomBitmap = Render(root, 1240, 800);
+                            TestRunner.Check("DDNS 同步页底部（阿里云账号与解析记录）离屏渲染非空白", !IsBlank(bottomBitmap));
+                            SavePng(bottomBitmap, "ui-smoke-ddns-bottom.png");
                         }
                         else
                         {
-                            TestRunner.Check("偏好设置页存在可滚动容器", false);
+                            TestRunner.Check("DDNS 同步页存在可滚动容器", false);
                         }
                     }
                 }

@@ -8,11 +8,16 @@ public sealed class AliyunDnsSyncService
 {
     private readonly PublicIpService _publicIpService;
     private readonly IAliyunDnsClient _dnsClient;
+    private readonly Func<IReadOnlyList<string>> _lanAddressProvider;
 
-    public AliyunDnsSyncService(PublicIpService publicIpService, IAliyunDnsClient dnsClient)
+    public AliyunDnsSyncService(
+        PublicIpService publicIpService,
+        IAliyunDnsClient dnsClient,
+        Func<IReadOnlyList<string>>? lanAddressProvider = null)
     {
         _publicIpService = publicIpService ?? throw new ArgumentNullException(nameof(publicIpService));
         _dnsClient = dnsClient ?? throw new ArgumentNullException(nameof(dnsClient));
+        _lanAddressProvider = lanAddressProvider ?? NetworkHelper.GetLanAddresses;
     }
 
     /// <param name="knownIp">上一次成功同步的公网 IP；非强制模式下若公网 IP 未变化则跳过阿里云 API 调用。</param>
@@ -30,7 +35,28 @@ public sealed class AliyunDnsSyncService
 
         var domain = settings.DomainName.Trim();
         var rr = settings.NormalizedPrefix();
-        var ip = await _publicIpService.GetPublicIpAsync(cancellationToken).ConfigureAwait(false);
+
+        // 外网模式：获取公网 IP（保持现状）；内网模式：使用本机局域网 IPv4，不请求公网 IP 服务
+        string ip;
+        if (settings.UseLanIp)
+        {
+            if (!string.IsNullOrWhiteSpace(settings.LanIp))
+            {
+                ip = AliyunDnsSettings.NormalizeLanIp(settings.LanIp)
+                    ?? throw new InvalidOperationException("内网 IP 格式不正确：" + settings.LanIp);
+            }
+            else
+            {
+                var detected = (_lanAddressProvider() ?? Array.Empty<string>())
+                    .Select(address => AliyunDnsSettings.NormalizeLanIp(address))
+                    .FirstOrDefault(address => address != null);
+                ip = detected ?? throw new InvalidOperationException("未检测到可用的内网 IPv4 地址，请检查网络连接");
+            }
+        }
+        else
+        {
+            ip = await _publicIpService.GetPublicIpAsync(cancellationToken).ConfigureAwait(false);
+        }
 
         if (!force && !string.IsNullOrWhiteSpace(knownIp) && string.Equals(knownIp.Trim(), ip, StringComparison.Ordinal))
         {
