@@ -20,6 +20,7 @@ Windows 下的局域网高速文件共享服务：**WPF 管理端 + 跨平台 Co
   - 系统托盘图标常驻：左键/双击恢复主窗口，右键菜单可“显示主窗口 / 启动全部共享 / 停止全部共享 / 退出 LanShareSharp”。
   - “偏好设置”页可开关 **开机自动启动**（写入 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`，命令附带 `--minimized`，无需管理员权限）与 **关闭窗口时最小化到托盘**（默认开启）。开启后点击关闭按钮只隐藏窗口、共享继续运行；只有托盘菜单“退出”才会停止全部监听并退出进程。
   - 偏好保存在配置目录的 `ui-settings.json`。
+- **单实例唤醒**：重复双击 `LanShareSharp.exe` / 快捷方式（或再次 `dotnet run`）时不会启动第二个实例，新进程会通知已运行实例把主窗口从托盘/最小化状态恢复并激活到前台，然后自动退出；已启动的共享服务不受影响。
 - **阿里云域名解析同步（DDNS）**：WPF 管理端设有独立的 **DDNS 同步** 标签页，可填写阿里云 AccessKey、主域名（如 `doer.ltd`）与主机记录（默认 `lss`，也可填 `www`、`@`、`download` 等），选择 **解析为外网 IP（默认，保持现状）或内网 IP（仅局域网访问）**；支持读取 A 记录、立即同步、每 5 分钟自动同步与状态提示。公网 IP 变化时自动更新已有 A 记录，不存在则新建（新建时自动写入备注 `From LanShareSharp`）；内网模式使用本机选定的局域网 IPv4 解析，不请求公网 IP 服务。AccessKey Secret 使用 Windows DPAPI 加密后保存在本机 `ui-settings.json`。
 - **CLI（跨平台 / 树莓派）**：`LanShareSharp.Cli --config shares.json` 按同一份 JSON 配置启动共享；支持 `--check` 只校验配置、`--help`、`--version`；收到 Ctrl+C / SIGTERM 时优雅停止全部共享。
 - **安全防护**：拒绝 `..` 穿越、盘符/UNC、ADS 冒号、Windows 保留名、非法字符；拒绝访问/删除符号链接与目录联接；路径校验策略在 Windows / Linux 保持一致；HTML/SVG 等不会以可执行页面形式在线渲染。
@@ -182,7 +183,7 @@ dotnet run --project src/LanShareSharp.Test -c Release
 | `network-helper` | 端口占用/拒绝访问友好错误、空闲端口分配、访问地址生成、局域网地址过滤 |
 | `web-assets` | 内嵌 HTML/CSS/JS/SVG 资源完整性（含页内查看器节点与接口引用） |
 | `web-api` | 通过 `IShareHostFactory` 抽象在回环地址启动真实 Kestrel：浏览、上传（重命名/覆盖/中文名/空文件/非法名/中断清理/6 路并发）、下载、Range、预览安全、文件夹与多选流式 ZIP、新建/删除、只读共享、路径穿越防护、端口释放后重启 |
-| `desktop-services` | 开机启动命令行生成、临时注册表子键 Run 项读写、托盘/阿里云偏好（含外网/内网模式与内网 IP）存取、DPAPI 加解密、`IShareConfigStore` / `IShareHostFactory` / `IShareHost` 接口抽象 |
+| `desktop-services` | 开机启动命令行生成、临时注册表子键 Run 项读写、托盘/阿里云偏好（含外网/内网模式与内网 IP）存取、DPAPI 加解密、单实例互斥量与唤醒事件、`IShareConfigStore` / `IShareHostFactory` / `IShareHost` 接口抽象 |
 | `aliyun-dns` | 阿里云 RPC 签名（官方示例向量）、客户端请求/分页/错误映射、公网 IP 回退、A 记录新建/更新/跳过与跳过 API 调用、新建记录自动写入备注 `From LanShareSharp`（更新不改备注、备注失败不影响创建）；内网模式下使用指定/自动检测的内网 IP 且不请求公网 IP 服务（全部离线 mock，不访问真实阿里云） |
 | `ui-smoke` | WPF 离屏渲染：标题栏三个窗口按钮与图标样式、`WindowChrome` 配置、四标签页、偏好设置页与独立“DDNS 同步”页（含内外网切换与内网 IP 列表）、1240×800 布局；截图输出到测试 `bin` 目录 |
 
@@ -273,6 +274,8 @@ src/LanShareSharp/                   # Windows WPF 管理端（net8.0-windows）
   Services/UiSettings.cs             # 托盘/阿里云 DDNS 偏好 ui-settings.json
   Services/SecretProtector.cs        # Windows DPAPI 加解密 AccessKey Secret
   Services/TrayIcon.cs               # WinForms NotifyIcon 托盘图标与右键菜单
+  Services/SingleInstance.cs         # 单实例命名互斥量 + 命名事件唤醒已有窗口
+  App.xaml(.cs)                      # 单实例入口：重复启动时通知已有实例并退出
   Assets/app.ico                     # 应用与窗口图标
 src/LanShareSharp.Test/              # 控制台测试运行器（8 组离线测试）
   Program.cs / TestRunner.cs

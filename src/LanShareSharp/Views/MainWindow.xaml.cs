@@ -308,7 +308,8 @@ public partial class MainWindow : Window
 
     private void OnTrayStopAll() => _ = RunLifecycleAsync(StopAllSharesAsync);
 
-    private void RestoreFromTray()
+    /// <summary>从托盘/最小化/被其他窗口遮挡状态恢复并激活主窗口（第二个实例双击启动时调用）。</summary>
+    public void RestoreFromTray()
     {
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;

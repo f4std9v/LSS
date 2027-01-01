@@ -20,6 +20,7 @@ internal static class DesktopServicesTests
         TestRunner.Safe("registry-run-key", RegistryRunKey);
         TestRunner.Safe("ui-settings-store", UiSettingsStoreRoundtrip);
         TestRunner.Safe("dpapi-secret", DpapiSecret);
+        TestRunner.Safe("single-instance", SingleInstanceCoordination);
         TestRunner.Safe("abstractions", Abstractions);
 
         return TestRunner.Failures == before;
@@ -146,6 +147,47 @@ internal static class DesktopServicesTests
         TestRunner.Check("DPAPI 非法密文安全返回空字符串",
             SecretProtector.Unprotect("not-base64!!!") == ""
             && SecretProtector.Unprotect(Convert.ToBase64String(Encoding.UTF8.GetBytes("garbage"))) == "");
+    }
+
+    private static void SingleInstanceCoordination()
+    {
+        var suffix = Guid.NewGuid().ToString("N");
+        var mutexName = $@"Local\LanShareSharp.Test.{suffix}.Mutex";
+        var eventName = $@"Local\LanShareSharp.Test.{suffix}.Open";
+
+        var first = new SingleInstance(mutexName, eventName);
+        var second = new SingleInstance(mutexName, eventName);
+        var third = new SingleInstance(mutexName, eventName);
+        try
+        {
+            TestRunner.Check("首个实例获取单实例锁", first.TryAcquire() && first.IsOwner);
+
+            TestRunner.Check("第二个实例检测到已运行", !second.TryAcquire() && !second.IsOwner);
+
+            using var signaled = new ManualResetEventSlim(false);
+            first.StartListening(() => signaled.Set());
+
+            TestRunner.Check("第二个实例可唤醒已运行实例", second.NotifyExisting());
+            TestRunner.Check("已运行实例收到唤醒信号", signaled.Wait(TimeSpan.FromSeconds(2)));
+
+            signaled.Reset();
+            TestRunner.Check("唤醒信号可重复触发", second.NotifyExisting() && signaled.Wait(TimeSpan.FromSeconds(2)));
+
+            second.Dispose();
+            first.Dispose();
+
+            TestRunner.Check("首个实例释放后可重新获取单实例锁", third.TryAcquire() && third.IsOwner);
+            third.Dispose();
+
+            using var probe = new SingleInstance(mutexName, eventName);
+            TestRunner.Check("没有运行实例时唤醒返回 false", !probe.NotifyExisting());
+        }
+        finally
+        {
+            second.Dispose();
+            first.Dispose();
+            third.Dispose();
+        }
     }
 
     private static void Abstractions()
